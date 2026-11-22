@@ -13,6 +13,15 @@ export default defineConfig({
       '@data': path.resolve(__dirname, '../../data'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     fs: {

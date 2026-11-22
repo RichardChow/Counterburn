@@ -6,6 +6,7 @@ import {
   type LevelConfig,
 } from '@counterburn/sim-core';
 import level03Raw from '@data/levels/level03_house.json';
+import { CounterburnAudioEngine } from './audio/AudioEngine';
 import { CommandPanel } from './components/CommandPanel';
 import { CrossSectionView, type ViewMode } from './components/CrossSectionView';
 import { DispatchBriefingModal } from './components/DispatchBriefingModal';
@@ -24,9 +25,11 @@ function formatClock(seconds: number): string {
 
 export const App: React.FC = () => {
   const engineRef = useRef<SimulationEngine>(new SimulationEngine(level03, 20261122));
+  const audioRef = useRef<CounterburnAudioEngine>(new CounterburnAudioEngine());
   const [, setVersion] = useState(0);
   const [showBriefing, setShowBriefing] = useState<boolean>(true);
   const [speed, setSpeed] = useState<number>(0);
+  const [audioMuted, setAudioMuted] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ViewMode>('commander');
   const [selectedRoomId, setSelectedRoomId] = useState<string>('living_room');
   const [selectedCrewIds, setSelectedCrewIds] = useState<string[]>(['ff_1', 'ff_2']);
@@ -65,8 +68,15 @@ export const App: React.FC = () => {
           }
         }
         if (stepped) {
+          audioRef.current.updateFromState(
+            engine.getTruthState(),
+            engine.getPerceivedState(),
+            effectiveSpeed
+          );
           forceRefresh();
         }
+      } else {
+        audioRef.current.updateFromState(truth, engine.getPerceivedState(), 0);
       }
 
       rafId = requestAnimationFrame(loop);
@@ -75,6 +85,11 @@ export const App: React.FC = () => {
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
   }, [speed, forceRefresh]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => audio.dispose();
+  }, []);
 
   const engine = engineRef.current;
   const truth = engine.getTruthState();
@@ -95,15 +110,25 @@ export const App: React.FC = () => {
   };
 
   const handleIssueCommand = (req: CommandRequest) => {
+    audioRef.current.unlock();
     const res = engine.issueCommand(req);
     if (!res.ok) {
       setLastError(res.error ?? '指令执行被拒绝');
+      audioRef.current.playRuleReject();
     } else {
       setLastError(null);
+      audioRef.current.playCommandConfirm();
       // Clear selected busy crew so commander can assign remaining idle crew easily
       setSelectedCrewIds((prev) => prev.filter((id) => !req.crewIds.includes(id)));
     }
     forceRefresh();
+  };
+
+  const handleToggleAudio = () => {
+    audioRef.current.unlock();
+    const nextMuted = !audioMuted;
+    audioRef.current.setMuted(nextMuted);
+    setAudioMuted(nextMuted);
   };
 
   const handleAbortCommand = (cmdId: string) => {
@@ -136,6 +161,8 @@ export const App: React.FC = () => {
   };
 
   const handleConfirmDispatch = () => {
+    audioRef.current.unlock();
+    audioRef.current.playRadioSquelch('warning');
     setShowBriefing(false);
     setSpeed(1);
     forceRefresh();
@@ -164,7 +191,7 @@ export const App: React.FC = () => {
       <header className="top-bar">
         <div className="brand-block">
           <span className="brand-title">逆火而行 / COUNTERBURN</span>
-          <span className="brand-sub">P0 灰盒 · 第 3 关「{level03.name}」</span>
+          <span className="brand-sub">M2 2.5D 电影管线 · 第 3 关「{level03.name}」</span>
         </div>
 
         <div className="telemetry-strip">
@@ -214,6 +241,14 @@ export const App: React.FC = () => {
             上帝调参
           </button>
           <span style={{ color: '#334155' }}>|</span>
+          <button
+            className={!audioMuted ? 'active' : ''}
+            onClick={handleToggleAudio}
+            title="Web Audio 三层音频：信息层(无线电/空呼) > 环境层(火/水) > 情绪层(自动闪避)"
+          >
+            {audioMuted ? '🔇 静音' : '🔊 三层音频'}
+          </button>
+          <span style={{ color: '#334155' }}>|</span>
           <button className="amber-btn" onClick={() => setShowScoreModal(true)}>
             战评
           </button>
@@ -230,13 +265,13 @@ export const App: React.FC = () => {
           <div className="panel">
             <div className="panel-header">
               <span className="panel-title">
-                2D 横版建筑剖面（区域模型 · 点击任意房间选为目标）
+                2.5D 电影感建筑剖面（Three.js WebGL2 · 四层视差 · 点击选房 / 拖拽 ±8° 横摆）
               </span>
               <span style={{ fontSize: 11, color: '#94a3b8' }}>
                 {viewMode === 'commander'
                   ? '当前：汇报链视野（未侦察房间为暗色草图，情报经无线电 2–5s 延迟）'
                   : viewMode === 'thermal'
-                    ? '当前：FLIR 热成像滤镜（用于教学与复盘读温）'
+                    ? '当前：FLIR 热成像 Pass（高温烟层与火源铁红映射）'
                     : '当前：物理真相层（TruthState 调试模式）'}
               </span>
             </div>

@@ -1,16 +1,14 @@
 # Active Context — Counterburn（逆火而行）
 
 ## 当前焦点
-- **M1 已完成待验收**（在 `richardMac` Apple M4 / 24GB 上完成并推送至本地 bare 仓 `origin/main`）：
-  1. 独立 Web 火场编辑器 `apps/editor`（`@counterburn/editor`）上线：100% 复用 `@counterburn/sim-core`，支持编辑房间尺寸/可燃物/α/门窗初态/被困者/S 级基准，一键运行 600s 无干预与典型战术脚本，绘制 HRR / 上层烟温 / 烟层高度 / 过火占比 / 被困者 FED / 积水体积曲线并标出闪燃与 30%/40% 失控红线，支持导出校准 JSON。
-  2. 第 3 关三档参数自动化平衡验证 `packages/sim-core/scripts/balance-level03.ts` 落地并生成 `docs/LEVEL03_BALANCE_REPORT.md`：微调烟层热容与直流蒸发率后，标准档无干预闪燃精准落在 **T+5:36 (336s)**（GDD 5:30–5:50 基准正中），盲目直流总积水 ~230.8L 跌出 S 级（82.2 分 A / 激进档 B），轻信厨房误报仅 B（80 分），科学喷雾+完整搜索稳定拿 S（100 分，积水 69.3L）。
-  3. `apps/game` 第 3 关灰盒体验打磨完成：新增开局 90 秒简化接警单与出动确认浮层、剖面图旁同步高亮的 6 房间拓扑迷你平面图、双时间轴任意节点点击预览全房快照 + 「如果当时」分叉新旧路线四维得分对比。
-  4. 全套测试扩容至 **15/15 通过**（`sim-core` 11 项含复燃/清理/40%失控/遗漏儿童收队失败/25%空呼自动撤离 + `game` 4 项 UI 组件交互测试），并在实机无头浏览器验证 `apps/game` 与 `apps/editor` 渲染零报错。
+- **M2（Three.js WebGL2 2.5D 电影感渲染管线 + Web Audio 三层音频框架）已完成**（在 `richardMac` Apple M4 / 24GB 上实现、实机验证并推送至本地 bare 仓 `origin/main`）：
+  1. **Three.js (WebGL2) 2.5D 电影感剖面渲染器**（`apps/game/src/renderer/`）：零侵入替换 `CrossSectionView` 2D Canvas，严格保持 `sim-core` 与 React HUD 接口不变。包含《REPLACED》暖橙/青蓝强色温对撞、FOV 30° 固定侧视窄透视 + 拖拽/滑块 **±8° 水平横摆**与**全景抽屉/单房聚焦**、**四层 Z 轴视差（0.3 远景夜城 / 0.7 法线砖墙与家具剪影 / 1.0 玩法判定层 / 1.4 前景梁柱与飘烟）**、每火房 **3–7 Hz 闪烁点光源（上限 ≤4 盏）**、单 DrawCall `InstancedMesh` 180 火星粒子、自定义 **GLSL 体积感烟层 + 界面亮线 + 温度变色 + 前景烟透明度硬上限 `≤0.28`（<30%）**、以及 `ACESFilmicToneMapping` + 半分辨率可选 `UnrealBloomPass` + 暖橙/青蓝 Split-Tone & **FLIR 铁红热成像 `ShaderPass`**，右上角内置实时 `WebGL2 · FPS · DrawCall` 监控条。
+  2. **Web Audio API 三层音频框架**（`apps/game/src/audio/AudioEngine.ts`）：纯程序化合成（零大体积二进制音频包），严守 **信息层（无线电静噪/空呼低压警报/0.3x 接管/违规拦截）> 环境层（火声/爆裂/喷雾水汽/破拆）> 情绪层（低频紧张合成器）**，信息音触发时自动对环境与情绪总线 Ducking（-6.9dB / -13.1dB）。
+  3. **全套验证通过**：**18/18 单测全绿**（`sim-core` 11 项 + `game` UI/Audio/GLSL 7 项），全仓 `typecheck` & `build` 全绿，真实无头 Chrome 完成 `apps/game`（含 Three.js WebGL 渲染路径）与 `apps/editor` 生产包加载验证。
 
-## 下一步（等待用户验收 M1 后启动 M2）
-1. 启动 **M2 视觉垂直切片**：将 `apps/game` 的 `CrossSectionView` 升级为 Three.js (WebGL2) 2.5D 电影感渲染器（暖橙/青蓝对比、±8° 窄透视四层视差、3–7Hz 闪烁火光点光、GLSL 烟层 + 界面亮线 + 前景烟 ≤30% 硬约束 + FLIR 热成像 Pass），保持 `sim-core` 与 React HUD 零侵入；
-2. 接入 Web Audio API 三层音频框架（信息层 > 环境层 > 情绪层）；
-3. 切回 `richardpc`（GTX 1650 4GB）做 1080p ≥45–60fps 下限性能验收。
+## 下一步
+1. 在 `richardpc`（**Windows / GTX 1650 4GB**）拉取 `origin/main`，实机检验 1080p 帧率（目标 ≥45–60fps，可对比 Bloom 开/关与 DrawCall 数据）及视觉可读性；
+2. 确认 M2 验收后启动 **M3 系统扩展**（消防站备勤、车辆编成、多关机制如 6 层老住宅烟囱效应与坍塌预警、永久减员纪念墙与衔级成长）。
 
 ## 阻塞点
 - 无。

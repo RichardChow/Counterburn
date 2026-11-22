@@ -149,3 +149,73 @@ test('CommandPanel displays single-firefighter interior error banner and active 
   assert.match(html, /严禁单人内攻/);
   assert.match(html, /房间完整搜索法/);
 });
+
+test('M2 AudioEngine enforces Info > Ambience > Emotion priority and ducks lower buses on Info cues', async () => {
+  const {
+    AUDIO_DUCK_FACTOR,
+    AUDIO_LAYER_BASE_GAIN,
+    CounterburnAudioEngine,
+  } = await viteServer.ssrLoadModule('/src/audio/AudioEngine.ts');
+
+  assert.ok(AUDIO_LAYER_BASE_GAIN.info > AUDIO_LAYER_BASE_GAIN.ambience);
+  assert.ok(AUDIO_LAYER_BASE_GAIN.ambience > AUDIO_LAYER_BASE_GAIN.emotion);
+  assert.ok(AUDIO_DUCK_FACTOR.emotion < AUDIO_DUCK_FACTOR.ambience);
+
+  const audio = new CounterburnAudioEngine();
+  assert.equal(audio.isMuted(), false);
+  const idleSnap = audio.getSnapshot();
+  assert.equal(idleSnap.duckingActive, false);
+  assert.equal(idleSnap.layerGains.info, AUDIO_LAYER_BASE_GAIN.info);
+
+  // Triggering a radio squelch activates ducking so music/ambience never mask radio/SCBA alarms
+  audio.playRadioSquelch('critical');
+  const duckedSnap = audio.getSnapshot();
+  assert.equal(duckedSnap.duckingActive, true);
+  assert.ok(duckedSnap.layerGains.ambience < idleSnap.layerGains.ambience);
+  assert.ok(duckedSnap.layerGains.emotion < idleSnap.layerGains.emotion);
+  assert.equal(duckedSnap.layerGains.info, AUDIO_LAYER_BASE_GAIN.info);
+
+  audio.setMuted(true);
+  assert.equal(audio.isMuted(), true);
+  audio.dispose();
+});
+
+test('M2 GLSL shaders enforce foreground smoke <=30% alpha cap, interface line, and FLIR thermal pass', async () => {
+  const {
+    CINEMATIC_POST_SHADER,
+    FOREGROUND_SMOKE_FRAG,
+    MAX_FOREGROUND_SMOKE_ALPHA,
+    SMOKE_VOLUME_FRAG,
+  } = await viteServer.ssrLoadModule('/src/renderer/shaders.ts');
+
+  assert.ok(MAX_FOREGROUND_SMOKE_ALPHA <= 0.3, 'Foreground smoke cap must be <= 30%');
+  assert.match(FOREGROUND_SMOKE_FRAG, /min\(0\.28,/);
+  assert.match(SMOKE_VOLUME_FRAG, /uSmokeHeightRatio/);
+  assert.match(SMOKE_VOLUME_FRAG, /uThermalMode/);
+  assert.match(CINEMATIC_POST_SHADER.fragmentShader, /ironbow/);
+  assert.match(CINEMATIC_POST_SHADER.fragmentShader, /uThermalMode/);
+});
+
+test('M2 CrossSectionView renders 2.5D camera controls, Bloom toggle, and 6-room telemetry strip', async () => {
+  const { SimulationEngine } = await viteServer.ssrLoadModule('@counterburn/sim-core');
+  const { CrossSectionView } = await viteServer.ssrLoadModule('/src/components/CrossSectionView.tsx');
+
+  const engine = new SimulationEngine(level03, 20261122);
+  const html = renderToStaticMarkup(
+    React.createElement(CrossSectionView, {
+      level: level03,
+      truth: engine.getTruthState(),
+      perceived: engine.getPerceivedState(),
+      viewMode: 'commander',
+      selectedRoomId: 'living_room',
+      onSelectRoom: () => {},
+    })
+  );
+
+  assert.match(html, /全景抽屉/);
+  assert.match(html, /聚焦当前房/);
+  assert.match(html, /横摆 ±8°/);
+  assert.match(html, /Bloom 开/);
+  assert.match(html, /误报待核实/);
+  assert.match(html, /1\.5m 蓝色虚线/);
+});

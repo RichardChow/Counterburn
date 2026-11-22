@@ -535,3 +535,124 @@ button.danger-btn:hover:not(:disabled) {
   color: var(--text-muted);
   font-weight: 600;
 }
+
+/* M2 Three.js 2.5D Cinematic Viewport HUD & Room Strip */
+.viewport-hud-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: rgba(9, 14, 21, 0.92);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.viewport-hud-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.yaw-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: #101824;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+
+.yaw-control input[type='range'] {
+  width: 72px;
+  accent-color: var(--cyan);
+}
+
+.perf-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #7dd3fc;
+  background: rgba(14, 116, 144, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 4px;
+  padding: 2px 7px;
+}
+
+.webgl-fallback-note {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border-top: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.room-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  background: #0b1017;
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 900px) {
+  .room-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.room-strip-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  background: #111924;
+  border: 1px solid #223142;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.room-strip-item.selected {
+  border-color: var(--cyan);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.room-strip-item.flashover {
+  border-color: var(--danger);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.room-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.room-strip-meta {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.opening-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 9px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: #94a3b8;
+  background: #080c12;
+  border-top: 1px solid rgba(36, 51, 69, 0.65);
+}
