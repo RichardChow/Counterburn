@@ -77,14 +77,20 @@ export const DispatchBriefingModal: React.FC<DispatchBriefingModalProps> = ({
             「{level.dispatch.falseReportMessage ?? '报警人称室内起火、可能有人员被困。'}」
           </p>
           <p style={{ fontSize: 11, color: '#cbd5e1', marginTop: 5 }}>
-            首车到场外围目视：仅见<strong>客厅南窗</strong>持续冒出灰黑浓烟，未见明显明火；建筑其余 5 个房间处于完全视野盲区（暗色建筑草图），入户防盗门锁闭。
+            首车到场外围目视：
+            {level.building.hasUpperFloor
+              ? `${level.building.floors ?? 6} 层老式步梯住宅楼道与顶层冒出滚滚黑烟，建筑内部多数户室处于盲区，1F 单元防盗门锁闭，且老旧预制楼板存在高温结构风险。`
+              : '仅见客厅南窗持续冒出灰黑浓烟，未见明显明火；建筑其余 5 个房间处于完全视野盲区（暗色建筑草图），入户防盗门锁闭。'}
           </p>
         </div>
 
         {/* Apparatus & Crew Roster */}
         <div className="briefing-card">
           <div style={{ fontWeight: 700, color: '#7dd3fc', marginBottom: 6 }}>
-            已编成出动力量：1 号水罐消防车（1 车 {level.dispatch.availableCrew.length} 人 · 双干线供水 · 热成像仪 ×1）
+            已编成出动力量：
+            {level.dispatch.availableCrew.length > 4
+              ? `1 号水罐车 + 2 号抢险排烟车（2 车 ${level.dispatch.availableCrew.length} 人 · 双进攻面协同 · 热成像仪 ×1）`
+              : `1 号水罐消防车（1 车 ${level.dispatch.availableCrew.length} 人 · 双干线供水 · 热成像仪 ×1）`}
           </div>
           <div className="crew-grid">
             {level.dispatch.availableCrew.map((c) => (

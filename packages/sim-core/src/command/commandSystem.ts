@@ -14,12 +14,109 @@ import type {
 import { enqueueRadio } from './fogOfWar.js';
 
 export function isBuildingEntryOpen(state: TruthState): boolean {
-  const frontDoor = state.openings['front_security_door'];
-  const backDoor = state.openings['kitchen_back_door'];
-  return (
-    (frontDoor && (frontDoor.status === 'open' || frontDoor.status === 'breached')) ||
-    (backDoor && (backDoor.status === 'open' || backDoor.status === 'breached'))
+  return Object.values(state.openings).some(
+    (op) =>
+      op.fromRoomId === 'exterior' &&
+      op.type === 'door' &&
+      (op.status === 'open' || op.status === 'breached')
   );
+}
+
+/** Finds the most relevant locked/closed door to breach for the selected room (or primary exterior door). */
+export function findBreachableDoorForRoom(
+  state: TruthState,
+  roomId: string
+): OpeningState | null {
+  const openings = Object.values(state.openings);
+  // 1. Direct exterior locked/closed door on targetRoomId
+  const directExt = openings.find(
+    (op) =>
+      op.type === 'door' &&
+      op.fromRoomId === 'exterior' &&
+      op.toRoomId === roomId &&
+      op.status !== 'open' &&
+      op.status !== 'breached'
+  );
+  if (directExt) return directExt;
+
+  // 2. If building entry is NOT open yet, always prioritize the primary locked exterior entry door first!
+  if (!isBuildingEntryOpen(state)) {
+    const primaryExt = openings.find(
+      (op) =>
+        op.type === 'door' &&
+        op.fromRoomId === 'exterior' &&
+        op.status !== 'open' &&
+        op.status !== 'breached'
+    );
+    if (primaryExt) return primaryExt;
+  }
+
+  // 3. Direct locked interior security door on targetRoomId (e.g. Level 4 apartment security door)
+  const directIntLocked = openings.find(
+    (op) =>
+      op.type === 'interior_door' &&
+      (op.fromRoomId === roomId || op.toRoomId === roomId) &&
+      op.status === 'locked'
+  );
+  if (directIntLocked) return directIntLocked;
+
+  // 4. Fallback: any remaining locked/closed exterior entry door
+  return (
+    openings.find(
+      (op) =>
+        op.type === 'door' &&
+        op.fromRoomId === 'exterior' &&
+        op.status !== 'open' &&
+        op.status !== 'breached'
+    ) ?? null
+  );
+}
+
+/** Finds an unbreached window or roof vent for the selected room (or building fallback). */
+export function findVentableOpeningForRoom(
+  state: TruthState,
+  roomId: string
+): OpeningState | null {
+  const openings = Object.values(state.openings);
+  const direct = openings.find(
+    (op) =>
+      (op.type === 'window' || op.type === 'roof_vent') &&
+      (op.toRoomId === roomId || op.fromRoomId === roomId) &&
+      op.status !== 'open' &&
+      op.status !== 'breached'
+  );
+  if (direct) return direct;
+
+  // Prioritize roof_vent if available, else any exterior window
+  return (
+    openings.find(
+      (op) => op.type === 'roof_vent' && op.status !== 'open' && op.status !== 'breached'
+    ) ??
+    openings.find(
+      (op) => op.type === 'window' && op.status !== 'open' && op.status !== 'breached'
+    ) ??
+    null
+  );
+}
+
+function hasOpenExteriorWindow(state: TruthState, roomId: string): boolean {
+  return Object.values(state.openings).some(
+    (op) =>
+      op.type === 'window' &&
+      (op.toRoomId === roomId || op.fromRoomId === roomId) &&
+      (op.status === 'open' || op.status === 'breached')
+  );
+}
+
+function findLockedInteriorSecurityDoor(state: TruthState, roomId: string): OpeningState | null {
+  const connectedDoors = Object.values(state.openings).filter(
+    (op) =>
+      op.type === 'interior_door' && (op.fromRoomId === roomId || op.toRoomId === roomId)
+  );
+  if (connectedDoors.length === 0) return null;
+  // Blocked only if ALL interior doors leading into this room are locked
+  const anyUnlocked = connectedDoors.some((d) => d.status !== 'locked');
+  return anyUnlocked ? null : connectedDoors[0];
 }
 
 function getCommandSpec(req: CommandRequest, state: TruthState): {
@@ -27,6 +124,7 @@ function getCommandSpec(req: CommandRequest, state: TruthState): {
   durationS: number;
   isInterior: boolean;
   minCrew: number;
+  resolvedOpeningId?: string;
 } {
   const room = state.rooms[req.targetRoomId];
   const roomName = room ? room.name : req.targetRoomId;
@@ -38,28 +136,38 @@ function getCommandSpec(req: CommandRequest, state: TruthState): {
     case 'recon_thermal':
       return { label: '外围热成像侦察', durationS: 15, isInterior: false, minCrew: 1 };
     case 'breach_opening': {
-      const op: OpeningState | undefined = req.targetOpeningId
-        ? state.openings[req.targetOpeningId]
-        : state.openings['front_security_door'];
+      const op: OpeningState | undefined =
+        (req.targetOpeningId ? state.openings[req.targetOpeningId] : undefined) ??
+        findBreachableDoorForRoom(state, req.targetRoomId) ??
+        undefined;
       const base = op ? op.breachDurationS : 90;
+      const isInteriorDoor = op ? op.fromRoomId !== 'exterior' && op.toRoomId !== 'exterior' : false;
       // Two crew breaching together speeds up breach by 25%
       const speedMul = req.crewIds.length >= 2 ? 0.75 : 1.0;
       return {
-        label: `破拆：${op ? op.name : '入口'}`,
+        label: `破拆：${op ? op.name : '入口防盗门'}`,
         durationS: Math.max(8, Math.round(base * speedMul)),
-        isInterior: false,
-        minCrew: 1,
+        isInterior: isInteriorDoor,
+        minCrew: isInteriorDoor ? MIN_INTERIOR_CREW : 1,
+        resolvedOpeningId: op?.id,
       };
     }
-    case 'vent_window':
-      return { label: `破窗排烟：${roomName}`, durationS: 12, isInterior: false, minCrew: 1 };
+    case 'vent_window': {
+      const op: OpeningState | undefined =
+        (req.targetOpeningId ? state.openings[req.targetOpeningId] : undefined) ??
+        findVentableOpeningForRoom(state, req.targetRoomId) ??
+        undefined;
+      const isRoof = op?.type === 'roof_vent';
+      return {
+        label: op ? (isRoof ? `开启排烟：${op.name}` : `破窗排烟：${op.name}`) : `破窗排烟：${roomName}`,
+        durationS: op ? Math.max(10, op.breachDurationS) : 12,
+        isInterior: false,
+        minCrew: 1,
+        resolvedOpeningId: op?.id,
+      };
+    }
     case 'attack_fog': {
-      // Can fire fog from exterior window into living room even before door breach!
-      const isExtWindow =
-        req.targetRoomId === 'living_room' &&
-        !entryOpen &&
-        (state.openings['living_south_window']?.status === 'breached' ||
-          state.openings['living_south_window']?.status === 'open');
+      const isExtWindow = !entryOpen && hasOpenExteriorWindow(state, req.targetRoomId);
       return {
         label: isExtWindow ? `窗口喷雾控烟：${roomName}` : `内攻喷雾冷却：${roomName}`,
         durationS: 45,
@@ -68,11 +176,7 @@ function getCommandSpec(req: CommandRequest, state: TruthState): {
       };
     }
     case 'attack_direct': {
-      const isExtWindow =
-        req.targetRoomId === 'living_room' &&
-        !entryOpen &&
-        (state.openings['living_south_window']?.status === 'breached' ||
-          state.openings['living_south_window']?.status === 'open');
+      const isExtWindow = !entryOpen && hasOpenExteriorWindow(state, req.targetRoomId);
       return {
         label: isExtWindow ? `窗口直流压制：${roomName}` : `内攻直流灭火：${roomName}`,
         durationS: 45,
@@ -147,17 +251,36 @@ export function issueCommand(
   if (spec.isInterior && !isBuildingEntryOpen(state)) {
     return {
       ok: false,
-      error: '建筑入口尚未破拆打开，内攻组无法进入！请先破拆防盗门（或破开客厅南窗实施外部控烟）。',
+      error: '建筑入口尚未破拆打开，内攻组无法进入！请先破拆入口防盗门（或破开外窗实施外部控烟）。',
     };
   }
 
+  // If entering a room whose interior security door is locked (e.g. Level 4 apartments), require breaching it first
+  if (
+    spec.isInterior &&
+    req.type !== 'breach_opening' &&
+    req.type !== 'swap_scba'
+  ) {
+    const lockedIntDoor = findLockedInteriorSecurityDoor(state, req.targetRoomId);
+    if (lockedIntDoor) {
+      return {
+        ok: false,
+        error: `「${lockedIntDoor.name}」处于防盗锁闭状态，请先对该房间执行破拆指令！`,
+      };
+    }
+  }
+
+  if (req.type === 'breach_opening') {
+    const op = spec.resolvedOpeningId ? state.openings[spec.resolvedOpeningId] : null;
+    if (!op || op.status === 'open' || op.status === 'breached') {
+      return { ok: false, error: '当前目标无待破拆的锁闭防盗门。' };
+    }
+  }
+
   if (req.type === 'vent_window') {
-    const winId =
-      req.targetOpeningId ??
-      (req.targetRoomId === 'master_bedroom' ? 'master_east_window' : 'living_south_window');
-    const win = state.openings[winId];
+    const win = spec.resolvedOpeningId ? state.openings[spec.resolvedOpeningId] : null;
     if (!win || win.status === 'open' || win.status === 'breached') {
-      return { ok: false, error: '该窗口已经打开，无需重复破窗。' };
+      return { ok: false, error: '该窗口/排烟口已经打开，无需重复破拆。' };
     }
   }
 
@@ -183,7 +306,7 @@ export function issueCommand(
     type: req.type,
     label: spec.label,
     targetRoomId: req.targetRoomId,
-    targetOpeningId: req.targetOpeningId,
+    targetOpeningId: spec.resolvedOpeningId ?? req.targetOpeningId,
     targetVictimId: req.targetVictimId,
     crewIds: [...req.crewIds],
     isInterior: spec.isInterior,
@@ -332,11 +455,13 @@ function completeCommand(state: TruthState, level: LevelConfig, cmd: CommandCard
   switch (cmd.type) {
     case 'recon_informant': {
       state.informantInterviewed = true;
+      const defaultMsg =
+        '知情人（邻居）确认：屋里住着 78 岁行动不便的王大爷，今天周末他 7 岁孙子乐乐也在家！报警人说的厨房起火存疑，浓烟最早从客厅南窗冒出。';
       enqueueRadio(
         state,
         level,
         leadName,
-        '知情人（邻居）确认：屋里住着 78 岁行动不便的王大爷，今天周末他 7 岁孙子乐乐也在家！报警人说的厨房起火存疑，浓烟最早从客厅南窗冒出。',
+        level.dispatch.informantMessage ?? defaultMsg,
         'warning',
         undefined
       );
@@ -344,20 +469,37 @@ function completeCommand(state: TruthState, level: LevelConfig, cmd: CommandCard
     }
     case 'recon_thermal': {
       state.thermalReconUsed = true;
-      const lr = state.rooms['living_room'];
+      const fireRooms = Object.values(state.rooms).filter((r) => r.hasFire);
+      const falseRoom = level.dispatch.falseReportRoomId
+        ? state.rooms[level.dispatch.falseReportRoomId]
+        : null;
+      const primaryFire = fireRooms[0] ?? Object.values(state.rooms).sort((a, b) => b.smokeTempC - a.smokeTempC)[0];
+      const falseNote =
+        falseRoom && !falseRoom.hasFire ? `${falseRoom.name} 无高温火源（报警误报已排除），` : '';
+      const heatVictimRooms = Array.from(
+        new Set(
+          Object.values(state.victims)
+            .filter((v) => !v.hidden && v.status !== 'rescued')
+            .map((v) => state.rooms[v.roomId]?.name)
+            .filter(Boolean)
+        )
+      );
+      const victimNote =
+        heatVictimRooms.length > 0 ? `，${heatVictimRooms.join('、')} 侧墙/窗边检测到微弱人体热源信号` : '';
       enqueueRadio(
         state,
         level,
         leadName,
-        `热成像侦察完成！厨房无高温火源（报警误报已排除），真正起火点在客厅（烟温约 ${Math.round(lr.smokeTempC)}℃），主卧侧墙内有微弱人体热源信号！`,
+        `热成像侦察完成！${falseNote}真正高温火点在 ${primaryFire.name}（烟温约 ${Math.round(primaryFire.smokeTempC)}℃）${victimNote}！`,
         'warning',
-        'living_room'
+        primaryFire.id
       );
       break;
     }
     case 'breach_opening': {
-      const opId = cmd.targetOpeningId ?? 'front_security_door';
-      const op = state.openings[opId];
+      const op =
+        (cmd.targetOpeningId ? state.openings[cmd.targetOpeningId] : null) ??
+        findBreachableDoorForRoom(state, cmd.targetRoomId);
       if (op) {
         op.status = 'breached';
         enqueueRadio(
@@ -366,23 +508,25 @@ function completeCommand(state: TruthState, level: LevelConfig, cmd: CommandCard
           leadName,
           `${op.name} 已破拆开启！内攻通道已打通，室内热烟正向外涌出。`,
           'warning',
-          op.toRoomId !== 'exterior' ? op.toRoomId : undefined
+          op.toRoomId !== 'exterior' ? op.toRoomId : op.fromRoomId !== 'exterior' ? op.fromRoomId : undefined
         );
       }
       break;
     }
     case 'vent_window': {
-      const winId =
-        cmd.targetOpeningId ??
-        (cmd.targetRoomId === 'master_bedroom' ? 'master_east_window' : 'living_south_window');
-      const win = state.openings[winId];
+      const win =
+        (cmd.targetOpeningId ? state.openings[cmd.targetOpeningId] : null) ??
+        findVentableOpeningForRoom(state, cmd.targetRoomId);
       if (win) {
         win.status = 'breached';
+        const isRoof = win.type === 'roof_vent';
         enqueueRadio(
           state,
           level,
           leadName,
-          `${win.name} 已破开排烟！大量浓烟外排，但外部空气正在涌入，请密切留意火势变化。`,
+          isRoof
+            ? `${win.name} 已彻底打开！楼梯间积聚热烟正在向楼顶急速外排，高层烟温与烟层压力迅速缓解。`
+            : `${win.name} 已破开排烟！大量浓烟外排，但外部空气正在涌入，请密切留意火势变化。`,
           'warning',
           cmd.targetRoomId
         );

@@ -95,6 +95,81 @@ export const FloorPlanEditorPreview: React.FC<FloorPlanEditorPreviewProps> = ({
   onSelectRoom,
   run,
 }) => {
+  const isMultiStory = Boolean(level.building.hasUpperFloor) || (level.building.floors ?? 1) > 1;
+  if (isMultiStory) {
+    const floorCount = Math.max(2, level.building.floors ?? 6);
+    const totalSectionW = Math.max(...level.rooms.map((r) => r.sectionX + r.sectionWidth));
+    const padX = 28;
+    const padTop = 24;
+    const padBot = 20;
+    const floorH = 42;
+    const scaleX = 32;
+    const svgW = totalSectionW * scaleX + padX * 2;
+    const svgH = floorCount * floorH + padTop + padBot;
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <svg
+          viewBox={`0 0 ${svgW} ${svgH}`}
+          style={{
+            width: '100%',
+            maxHeight: 280,
+            background: '#090e15',
+            border: '1px solid #243447',
+            borderRadius: 6,
+          }}
+        >
+          <text x={padX} y={15} fill="#64748b" fontSize="10">
+            多层立面视图 · {floorCount}F · 总面积 {level.building.totalAreaM2}m² · 结构坍塌：{level.building.collapseEnabled ? '启用' : '关闭'}
+          </text>
+          {Array.from({ length: floorCount }).map((_, idx) => {
+            const fy = padTop + (floorCount - 1 - idx) * floorH;
+            return (
+              <text key={idx} x={6} y={fy + floorH * 0.62} fill="#64748b" fontSize="10" fontFamily="monospace">
+                {idx + 1}F
+              </text>
+            );
+          })}
+          {level.rooms.map((r) => {
+            const fIdx = r.floorIndex ?? 0;
+            const rx = padX + r.sectionX * scaleX;
+            const ry = padTop + (floorCount - 1 - fIdx) * floorH;
+            const rw = r.sectionWidth * scaleX;
+            const rh = floorH - 2;
+            const selected = r.id === selectedRoomId;
+            const simRoom = run.finalRooms[r.id];
+            const hotAlpha = simRoom ? Math.min(0.45, Math.max(0, (simRoom.smokeTempC - 60) / 650)) : 0;
+            return (
+              <g key={r.id} onClick={() => onSelectRoom(r.id)} style={{ cursor: 'pointer' }}>
+                <rect
+                  x={rx}
+                  y={ry}
+                  width={rw}
+                  height={rh}
+                  fill={selected ? '#17283b' : r.isStairwell ? '#121d2b' : '#111a26'}
+                  stroke={selected ? '#38bdf8' : simRoom?.collapseWarningActive ? '#ef4444' : '#334155'}
+                  strokeWidth={selected ? 2.4 : 1.1}
+                />
+                {hotAlpha > 0.02 && (
+                  <rect x={rx + 1} y={ry + 1} width={rw - 2} height={rh - 2} fill={`rgba(239, 68, 68, ${hotAlpha})`} />
+                )}
+                <text x={rx + 5} y={ry + 14} fill={selected ? '#7dd3fc' : '#f1f5f9'} fontSize="10" fontWeight="700">
+                  {r.name}
+                  {r.fireSource ? ' 🔥' : ''}
+                </text>
+                {simRoom && (
+                  <text x={rx + 5} y={ry + 28} fill="#cbd5e1" fontSize="9" fontFamily="monospace">
+                    {Math.round(simRoom.smokeTempC)}℃ / 烟{simRoom.smokeHeightM.toFixed(1)}m{simRoom.collapseWarningActive ? ' ⚠结构' : ''}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    );
+  }
+
   const pad = 28;
   const scale = 42;
   const svgW = level.building.widthM * scale + pad * 2;

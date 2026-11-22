@@ -193,15 +193,19 @@ function generateReplayAnnotations(
 ): DecisionAnnotation[] {
   const notes: DecisionAnnotation[] = [];
 
-  // Check if player fell for false kitchen report
-  const kitchenAttack = state.commands.find(
-    (c) => (c.type === 'attack_direct' || c.type === 'attack_fog') && c.targetRoomId === 'kitchen'
-  );
-  if (kitchenAttack) {
+  // Check if player fell for false report room
+  const falseRoomId = level.dispatch.falseReportRoomId;
+  const falseRoomAttack = falseRoomId
+    ? state.commands.find(
+        (c) => (c.type === 'attack_direct' || c.type === 'attack_fog') && c.targetRoomId === falseRoomId
+      )
+    : undefined;
+  if (falseRoomAttack && falseRoomId) {
+    const falseName = state.rooms[falseRoomId]?.name ?? falseRoomId;
     notes.push({
-      timeS: kitchenAttack.startedAtS,
+      timeS: falseRoomAttack.startedAtS,
       category: 'ineffective_input',
-      message: `T+${Math.round(kitchenAttack.startedAtS)}s 对厨房部署出水，但厨房并非真实起火点；若先用热成像（15s）交叉验证，可节省整轮进攻窗口。`,
+      message: `T+${Math.round(falseRoomAttack.startedAtS)}s 对${falseName}部署出水，但该处并非真实起火点；若先用热成像（15s）交叉验证，可节省整轮进攻窗口。`,
     });
   }
 

@@ -10,6 +10,10 @@
 5. **M2 面向 GTX 1650 4GB 的 Three.js 2.5D 性能预算守则（2026-11-22）**：
    - 严格将 `renderer.setPixelRatio` 上限钳制在 `1.5`，`UnrealBloomPass` 运行于半分辨率且提供一键开关，Split-Tone 与 FLIR 热成像合并为单个轻量化 `ShaderPass`，动态火光 `PointLight` 限制在 ≤4 盏，火星粒子采用单 DrawCall `InstancedMesh`（180 实例），程序化法线/漫反射贴图控制在 `256×256` 以内，确保中低配 4GB 显存稳跑 1080p ≥45–60fps。
    - 前景飘烟在 GLSL 中写死 `min(0.28, rawAlpha)` 硬上限，从着色器底层死守「前景烟透明度 ≤30%」可读性红线。
+   - 使用 Three.js `EffectComposer` 时必须在最终 `ShaderPass` 内显式完成 ACES Filmic 色调映射与 linear→sRGB gamma 编码（`pow(col, 1/2.2)`），否则中间线性 RenderTarget 输出到屏幕会导致暗部与法线砖墙发黑。
+6. **M3-A 多层烟囱效应与结构预警物理校准（2026-11-22）**：
+   - **烟囱效应耦合**：当起火房门直通垂直楼梯井时，必须同时对「火房→楼梯井入口」施加浮力抽吸倍率（~4.2x）并对「楼梯井逐层垂直通道」施加 6–8x 烟囱倍率，且混凝土楼梯井壁面散热系数低于普通居室（`0.042` vs `0.098`），否则热烟会在 2–3 层被壁面冷却耗尽而无法真实复现 6 楼顶层急剧蓄热；开启 `roof_vent` 天窗后以 `2.6x` 强浮力抽排迅速降温抬烟，形成「先排烟还是先出水」真实抉择。
+   - **结构坍塌 30–60s 预警窗口**：`StructureField` 预警阈值定在 `structuralIntegrity <= 0.36`（配合 201 户 `structuralEnduranceS = 165`），保证即便在闪燃最高热载荷（`1.6x`）下预警到坍塌仍严格留足 **37–55 秒** 响应窗口，完全契合 GDD §6.3 硬规约。
 
 ## 工程防错规则（承袭 `.shared-knowledge/pitfalls.md`）
 - **禁止仅做静态类型检查当验收**：`sim-core` 与 `game` 改动必须真跑 `npm test` + `npm run build` + 浏览器实测验证。

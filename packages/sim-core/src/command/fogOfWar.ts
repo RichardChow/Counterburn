@@ -118,8 +118,13 @@ export function updatePerceivedState(
       }
     }
 
-    // If thermal recon was run, exterior-adjacent rooms show thermal telemetry
-    if (truth.thermalReconUsed && (room.id === 'living_room' || room.id === 'kitchen' || room.id === 'master_bedroom')) {
+    // If thermal recon was run, exterior-visible rooms, false-report room, and active fire rooms reveal thermal telemetry
+    const isThermalRevealed =
+      room.exteriorVisible ||
+      room.hasFire ||
+      room.id === level.dispatch.falseReportRoomId ||
+      room.id === 'master_bedroom';
+    if (truth.thermalReconUsed && isThermalRevealed) {
       syncRoomSnapshot(truth, view, view.visibility === 'live' ? 'live' : 'thermal');
       if (room.id === level.dispatch.falseReportRoomId && !room.hasFire) {
         view.suspectedFire = false;

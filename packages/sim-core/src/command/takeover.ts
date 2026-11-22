@@ -14,23 +14,28 @@ import { enqueueRadio } from './fogOfWar.js';
 export function checkTakeoverTriggers(state: TruthState): void {
   if (state.activeTakeover || state.outcome !== 'running') return;
 
-  // 1. Door breach moment (front security door just opened)
-  const frontDoor = state.openings['front_security_door'];
-  if (
-    frontDoor &&
-    frontDoor.status === 'breached' &&
-    !state.triggeredTakeoverKeys.includes('door_breach_front')
-  ) {
-    const lr = state.rooms['living_room'];
-    if (lr && lr.smokeTempC > 220) {
-      state.triggeredTakeoverKeys.push('door_breach_front');
+  // 1. Door breach moment (primary entry door just breached while interior is hot)
+  const breachedEntryDoor = Object.values(state.openings).find(
+    (op) =>
+      op.fromRoomId === 'exterior' &&
+      op.type === 'door' &&
+      op.status === 'breached' &&
+      !state.triggeredTakeoverKeys.includes(`door_breach_${op.id}`)
+  );
+  if (breachedEntryDoor) {
+    const hottestFire = Object.values(state.rooms).reduce(
+      (best, r) => (r.smokeTempC > best.smokeTempC ? r : best),
+      Object.values(state.rooms)[0]
+    );
+    if (hottestFire && hottestFire.smokeTempC > 220) {
+      state.triggeredTakeoverKeys.push(`door_breach_${breachedEntryDoor.id}`);
       state.activeTakeover = {
         id: `takeover_breach_${state.tick}`,
         type: 'door_breach',
         triggeredAtS: state.timeS,
-        roomId: 'entry_hall',
-        title: '【0.3x 接管窗口】防盗门破开瞬间 · 门后热浪扑面',
-        situation: `防盗门弹开，滚烫浓烟从门缝翻涌而出（客厅烟温 ${Math.round(lr.smokeTempC)}℃），回燃风险升高！请在慢镜窗口下达首名水枪手瞬间动作：`,
+        roomId: breachedEntryDoor.toRoomId,
+        title: `【0.3x 接管窗口】${breachedEntryDoor.name} 破开瞬间 · 门后热浪扑面`,
+        situation: `${breachedEntryDoor.name} 弹开，滚烫浓烟翻涌而出（火区烟温 ${Math.round(hottestFire.smokeTempC)}℃），回燃风险升高！请在慢镜窗口下达首名水枪手瞬间动作：`,
         windowDurationS: 7,
         options: [
           {
@@ -57,23 +62,23 @@ export function checkTakeoverTriggers(state: TruthState): void {
     }
   }
 
-  // 2. Flashover precursor (living room smoke temp crosses 580°C)
-  const lr = state.rooms['living_room'];
-  if (
-    lr &&
-    lr.hasFire &&
-    !lr.flashover &&
-    lr.smokeTempC >= FLASHOVER_PRECURSOR_TEMP_C &&
-    !state.triggeredTakeoverKeys.includes('flashover_precursor_living')
-  ) {
-    state.triggeredTakeoverKeys.push('flashover_precursor_living');
+  // 2. Flashover precursor (any active fire room crosses 580°C)
+  const precursorRoom = Object.values(state.rooms).find(
+    (r) =>
+      r.hasFire &&
+      !r.flashover &&
+      r.smokeTempC >= FLASHOVER_PRECURSOR_TEMP_C &&
+      !state.triggeredTakeoverKeys.includes(`flashover_precursor_${r.id}`)
+  );
+  if (precursorRoom) {
+    state.triggeredTakeoverKeys.push(`flashover_precursor_${precursorRoom.id}`);
     state.activeTakeover = {
       id: `takeover_fo_${state.tick}`,
       type: 'flashover_precursor',
       triggeredAtS: state.timeS,
-      roomId: 'living_room',
-      title: '【0.3x 接管窗口】闪燃前兆！天花板出现滚燃火舌',
-      situation: `客厅上层烟温突破 ${Math.round(lr.smokeTempC)}℃（逼近 600℃ 闪燃红线），滚燃火焰掠过顶棚！必须立刻做出不可撤回的决断：`,
+      roomId: precursorRoom.id,
+      title: `【0.3x 接管窗口】${precursorRoom.name} 闪燃前兆！天花板出现滚燃火舌`,
+      situation: `${precursorRoom.name} 上层烟温突破 ${Math.round(precursorRoom.smokeTempC)}℃（逼近 600℃ 闪燃红线），滚燃火焰掠过顶棚！必须立刻做出不可撤回的决断：`,
       windowDurationS: 8,
       options: [
         {
@@ -92,6 +97,47 @@ export function checkTakeoverTriggers(state: TruthState): void {
           id: 'hold_direct',
           label: '原地直流强压火源，赌一把熄火',
           description: '大幅削减 HRR，但产生 ~45 L 积水且在场内攻队员承受重度热负荷。',
+          riskTag: 'risky',
+        },
+      ],
+    };
+    return;
+  }
+
+  // 2b. Structural collapse warning (GDD §4.3 / §6.3: mandatory 30-60s warning before collapse!)
+  const warnStructRoom = Object.values(state.rooms).find(
+    (r) =>
+      r.collapseWarningActive &&
+      !r.collapsed &&
+      !state.triggeredTakeoverKeys.includes(`struct_warn_${r.id}`)
+  );
+  if (warnStructRoom) {
+    state.triggeredTakeoverKeys.push(`struct_warn_${warnStructRoom.id}`);
+    state.activeTakeover = {
+      id: `takeover_struct_${state.tick}`,
+      type: 'structural_warning',
+      triggeredAtS: state.timeS,
+      roomId: warnStructRoom.id,
+      title: `【0.3x 接管窗口】${warnStructRoom.name} 结构异响！预制楼板落灰开裂`,
+      situation: `${warnStructRoom.name} 承重构件耐火余量跌破 25%（烟温 ${Math.round(warnStructRoom.smokeTempC)}℃），30–60 秒内极可能发生局部坍塌！请立即下达保命指令：`,
+      windowDurationS: 8,
+      options: [
+        {
+          id: 'evacuate_structure',
+          label: '拉响紧急撤离哨，撤出该区域全部内攻班组',
+          description: '立刻安全中止受威胁房间的内攻指令，杜绝坍塌导致消防员永久减员。',
+          riskTag: 'safe',
+        },
+        {
+          id: 'cool_structure_fog',
+          label: '退至门框外实施高仰角喷雾冷却楼板',
+          description: '消耗 ~24 L 水将房间烟温急降 120℃，为结构争回约 +14% 耐火余量。',
+          riskTag: 'balanced',
+        },
+        {
+          id: 'finish_push',
+          label: '咬牙坚守原位抢进度（极高坍塌风险）',
+          description: '不撤离不耗水，但若 30–60 秒内未降温，室内队员将遭遇致命坍塌！',
           riskTag: 'risky',
         },
       ],
@@ -187,14 +233,19 @@ export function resolveTakeoverChoice(
   if (!valid) return false;
 
   ev.resolvedOptionId = optionId;
-  const lr = state.rooms['living_room'];
+  const targetRoom =
+    state.rooms[ev.roomId] ??
+    Object.values(state.rooms).find((r) => r.hasFire) ??
+    Object.values(state.rooms)[0];
+  const hottestFireRoom =
+    Object.values(state.rooms).find((r) => r.hasFire) ?? targetRoom;
 
   switch (ev.type) {
     case 'door_breach': {
-      if (optionId === 'pulse_fog' && lr) {
-        lr.smokeTempC = Math.max(120, lr.smokeTempC - 55);
-        lr.standingWaterL += 10;
-        lr.waterDepthMm = lr.standingWaterL / lr.areaM2;
+      if (optionId === 'pulse_fog' && hottestFireRoom) {
+        hottestFireRoom.smokeTempC = Math.max(120, hottestFireRoom.smokeTempC - 55);
+        hottestFireRoom.standingWaterL += 10;
+        hottestFireRoom.waterDepthMm = hottestFireRoom.standingWaterL / hottestFireRoom.areaM2;
       } else if (optionId === 'rush_in') {
         const firstCrew = Object.values(state.crew)[0];
         if (firstCrew) firstCrew.heatStress = Math.min(0.9, firstCrew.heatStress + 0.25);
@@ -202,26 +253,42 @@ export function resolveTakeoverChoice(
       break;
     }
     case 'flashover_precursor': {
-      if (optionId === 'ceiling_fog_burst' && lr) {
-        lr.smokeTempC = Math.max(200, lr.smokeTempC - 95);
-        lr.hrrKw = Math.max(200, lr.hrrKw - 350);
-        lr.standingWaterL += 22;
-        lr.waterDepthMm = lr.standingWaterL / lr.areaM2;
+      if (optionId === 'ceiling_fog_burst' && targetRoom) {
+        targetRoom.smokeTempC = Math.max(200, targetRoom.smokeTempC - 95);
+        targetRoom.hrrKw = Math.max(200, targetRoom.hrrKw - 350);
+        targetRoom.standingWaterL += 22;
+        targetRoom.waterDepthMm = targetRoom.standingWaterL / targetRoom.areaM2;
       } else if (optionId === 'emergency_retreat') {
         for (const cmd of state.commands) {
           if (cmd.status === 'active' && cmd.isInterior) {
             abortCommand(state, level, cmd.id, '闪燃前兆紧急撤离');
           }
         }
-      } else if (optionId === 'hold_direct' && lr) {
-        lr.hrrKw = Math.max(100, lr.hrrKw - 750);
-        lr.standingWaterL += 45;
-        lr.waterDepthMm = lr.standingWaterL / lr.areaM2;
+      } else if (optionId === 'hold_direct' && targetRoom) {
+        targetRoom.hrrKw = Math.max(100, targetRoom.hrrKw - 750);
+        targetRoom.standingWaterL += 45;
+        targetRoom.waterDepthMm = targetRoom.standingWaterL / targetRoom.areaM2;
         for (const ff of Object.values(state.crew)) {
-          if (ff.locationRoomId === 'living_room') {
+          if (ff.locationRoomId === targetRoom.id) {
             ff.heatStress = Math.min(0.95, ff.heatStress + 0.35);
           }
         }
+      }
+      break;
+    }
+    case 'structural_warning': {
+      if (optionId === 'evacuate_structure') {
+        for (const cmd of state.commands) {
+          if (cmd.status === 'active' && cmd.isInterior) {
+            abortCommand(state, level, cmd.id, '结构坍塌预警紧急撤离');
+          }
+        }
+      } else if (optionId === 'cool_structure_fog' && targetRoom) {
+        targetRoom.smokeTempC = Math.max(180, targetRoom.smokeTempC - 120);
+        targetRoom.hrrKw = Math.max(120, targetRoom.hrrKw - 320);
+        targetRoom.structuralIntegrity = Math.min(0.55, targetRoom.structuralIntegrity + 0.14);
+        targetRoom.standingWaterL += 24;
+        targetRoom.waterDepthMm = targetRoom.standingWaterL / targetRoom.areaM2;
       }
       break;
     }

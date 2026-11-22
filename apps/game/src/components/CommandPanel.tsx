@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  findBreachableDoorForRoom,
+  findVentableOpeningForRoom,
   isBuildingEntryOpen,
   type CommandRequest,
   type CommandType,
@@ -28,6 +30,8 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
   const targetRoom = truth.rooms[selectedRoomId];
   const entryOpen = isBuildingEntryOpen(truth);
   const activeCommands = truth.commands.filter((c) => c.status === 'active');
+  const nextDoor = findBreachableDoorForRoom(truth, selectedRoomId);
+  const nextVent = findVentableOpeningForRoom(truth, selectedRoomId);
 
   const trigger = (type: CommandType, extra?: Partial<CommandRequest>) => {
     onIssueCommand({
@@ -105,27 +109,49 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
           className="cmd-card amber-btn"
           onClick={() =>
             trigger('breach_opening', {
-              targetRoomId: 'entry_hall',
-              targetOpeningId: 'front_security_door',
+              targetRoomId:
+                nextDoor && nextDoor.toRoomId !== 'exterior'
+                  ? nextDoor.toRoomId
+                  : selectedRoomId,
+              targetOpeningId: nextDoor?.id,
             })
           }
-          disabled={truth.openings['front_security_door']?.status === 'breached'}
+          disabled={!nextDoor}
         >
-          <span className="cmd-card-title">破拆入户防盗门</span>
-          <span className="cmd-card-meta">90s(双人68s) · 开启内攻通道</span>
+          <span className="cmd-card-title">
+            {nextDoor ? `破拆：${nextDoor.name}` : '防盗门均已破拆'}
+          </span>
+          <span className="cmd-card-meta">
+            {nextDoor
+              ? `${nextDoor.breachDurationS}s(双人${Math.round(nextDoor.breachDurationS * 0.75)}s) · ${nextDoor.fromRoomId === 'exterior' ? '开启内攻通道' : '≥2人内攻破门'}`
+              : '建筑入口与户门通道均已打通'}
+          </span>
         </button>
         <button
           className="cmd-card amber-btn"
           onClick={() =>
             trigger('vent_window', {
-              targetRoomId: 'living_room',
-              targetOpeningId: 'living_south_window',
+              targetRoomId:
+                nextVent && nextVent.toRoomId !== 'exterior'
+                  ? nextVent.toRoomId
+                  : selectedRoomId,
+              targetOpeningId: nextVent?.id,
             })
           }
-          disabled={truth.openings['living_south_window']?.status === 'breached'}
+          disabled={!nextVent}
         >
-          <span className="cmd-card-title">破开客厅南窗排烟</span>
-          <span className="cmd-card-meta">12s · 排烟降层，但引氧助燃</span>
+          <span className="cmd-card-title">
+            {nextVent
+              ? nextVent.type === 'roof_vent'
+                ? `开启：${nextVent.name}`
+                : `破窗：${nextVent.name}`
+              : '外窗/排烟口已全部开启'}
+          </span>
+          <span className="cmd-card-meta">
+            {nextVent?.type === 'roof_vent'
+              ? `${nextVent.breachDurationS}s · 破除楼梯间烟囱积热`
+              : `${nextVent?.breachDurationS ?? 12}s · 排烟降层，但引氧助燃`}
+          </span>
         </button>
 
         <button className="cmd-card" onClick={() => trigger('attack_fog')}>

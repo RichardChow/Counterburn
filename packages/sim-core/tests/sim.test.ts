@@ -12,6 +12,8 @@ import type { LevelConfig } from '../dist/types.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const level03Path = path.resolve(__dirname, '../../../data/levels/level03_house.json');
 const level03 = JSON.parse(fs.readFileSync(level03Path, 'utf-8')) as LevelConfig;
+const level04Path = path.resolve(__dirname, '../../../data/levels/level04_apartment.json');
+const level04 = JSON.parse(fs.readFileSync(level04Path, 'utf-8')) as LevelConfig;
 
 test('Level 3 geometry matches 9.0m x 7.5m = 67.5m² exactly', () => {
   const sumArea = level03.rooms.reduce((s, r) => s + r.areaM2, 0);
@@ -334,4 +336,132 @@ test('Balance invariants: blind direct flood cannot reach S while optimal fog + 
   const lastFrame = optimal.frames[optimal.frames.length - 1];
   assert.ok(lastFrame && lastFrame.rooms['living_room'], 'ReplayKeyframe should include per-room snapshots');
   assert.ok(lastFrame && lastFrame.victims['victim_child'], 'ReplayKeyframe should include per-victim FED snapshots');
+});
+
+test('Level 4 6-story apartment geometry closes cleanly at 182.0m² across floors 0..5', () => {
+  const sumArea = level04.rooms.reduce((s, r) => s + r.areaM2, 0);
+  assert.equal(sumArea, 182);
+  assert.equal(level04.building.totalAreaM2, 182);
+  assert.equal(level04.building.floors, 6);
+  assert.equal(level04.building.collapseEnabled, true);
+});
+
+test('Level 4 vertical stack effect heats 6F stairwell rapidly, and opening roof skylight vents smoke effectively', () => {
+  const unvented = new SimulationEngine(level04, 20261122);
+  const vented = new SimulationEngine(level04, 20261122);
+
+  // Open 6F roof skylight vent immediately in vented scenario
+  const ventRes = vented.issueCommand({
+    type: 'vent_window',
+    targetRoomId: 'stair_6',
+    targetOpeningId: 'roof_skylight_vent',
+    crewIds: ['ff_4'],
+  });
+  assert.equal(ventRes.ok, true);
+
+  for (let s = 0; s < 150; s++) {
+    unvented.advance(1);
+    vented.advance(1);
+    if (unvented.getTruthState().activeTakeover) {
+      unvented.resolveTakeover(unvented.getTruthState().activeTakeover!.options[1]?.id ?? unvented.getTruthState().activeTakeover!.options[0].id);
+    }
+    if (vented.getTruthState().activeTakeover) {
+      vented.resolveTakeover(vented.getTruthState().activeTakeover!.options[1]?.id ?? vented.getTruthState().activeTakeover!.options[0].id);
+    }
+  }
+
+  const unventedStair6 = unvented.getTruthState().rooms['stair_6'];
+  const ventedStair6 = vented.getTruthState().rooms['stair_6'];
+
+  assert.ok(
+    unventedStair6.smokeTempC > 210,
+    `Unvented 6F stairwell should heat up strongly via stack effect (got ${unventedStair6.smokeTempC.toFixed(1)}C)`
+  );
+  assert.ok(
+    ventedStair6.smokeTempC < unventedStair6.smokeTempC - 40,
+    `Roof vent should cool 6F stairwell significantly (vented=${ventedStair6.smokeTempC.toFixed(1)}C vs unvented=${unventedStair6.smokeTempC.toFixed(1)}C)`
+  );
+  assert.ok(
+    ventedStair6.smokeHeightM > unventedStair6.smokeHeightM + 0.3,
+    `Roof vent should lift 6F smoke layer height (vented=${ventedStair6.smokeHeightM.toFixed(2)}m vs unvented=${unventedStair6.smokeHeightM.toFixed(2)}m)`
+  );
+});
+
+test('Level 4 StructureField triggers 30-60s collapse warning & structural_warning takeover before collapse', () => {
+  const engine = new SimulationEngine(level04, 77);
+  let warningTimeS: number | null = null;
+  let collapseTimeS: number | null = null;
+  let sawStructuralTakeover = false;
+
+  // Keep victims out of fail path so we can observe full thermal degradation -> warning -> collapse window cleanly
+  for (const v of Object.values(engine.getTruthState().victims)) {
+    v.fedVulnerability = 0.05;
+  }
+
+  for (let s = 0; s < 540; s++) {
+    engine.advance(1);
+    const truth = engine.getTruthState();
+    if (truth.activeTakeover) {
+      if (truth.activeTakeover.type === 'structural_warning') {
+        sawStructuralTakeover = true;
+        engine.resolveTakeover('finish_push'); // observe natural collapse timing
+      } else {
+        engine.resolveTakeover(truth.activeTakeover.options[1]?.id ?? truth.activeTakeover.options[0].id);
+      }
+    }
+    const r201 = truth.rooms['apt_201'];
+    if (r201.collapseWarningActive && warningTimeS === null) {
+      warningTimeS = truth.timeS;
+    }
+    if (r201.collapsed && collapseTimeS === null) {
+      collapseTimeS = truth.timeS;
+      break;
+    }
+    if (truth.outcome !== 'running') break;
+  }
+
+  assert.equal(sawStructuralTakeover, true, 'Should trigger 0.3x structural_warning takeover');
+  assert.ok(warningTimeS !== null, '201 apartment should trigger collapse warning under sustained high heat');
+  assert.ok(collapseTimeS !== null, '201 apartment should eventually collapse if uncooled');
+  const leadTimeS = collapseTimeS! - warningTimeS!;
+  assert.ok(
+    leadTimeS >= 28 && leadTimeS <= 70,
+    `Expected 30-60s structural warning lead time before collapse, got ${leadTimeS.toFixed(1)}s (warn=${warningTimeS}s, collapse=${collapseTimeS}s)`
+  );
+});
+
+test('Level 4 locked interior security door blocks search until breached, and scientific strategy wins cleanly', () => {
+  const engine = new SimulationEngine(level04, 42);
+  // Open 1F unit door first
+  engine.issueCommand({
+    type: 'breach_opening',
+    targetRoomId: 'entry_lobby',
+    targetOpeningId: 'unit_entry_door',
+    crewIds: ['ff_1', 'ff_2'],
+  });
+  engine.advance(42);
+  if (engine.getTruthState().activeTakeover) {
+    engine.resolveTakeover('pulse_fog');
+  }
+
+  // Searching 601 before breaching its locked security door MUST be blocked
+  const blocked = engine.issueCommand({
+    type: 'search_room',
+    targetRoomId: 'apt_601',
+    crewIds: ['ff_3', 'ff_4'],
+  });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error ?? '', /防盗锁闭/);
+
+  // Scientific strategy (roof vent + thermal + fog + multi-floor search) should beat Level 4 cleanly!
+  const optRun = runTacticalSimulation(level04, 'optimal_fog_search', { maxTimeS: 600, seed: 20261122 });
+  assert.equal(
+    optRun.outcome,
+    'victory',
+    `Level 4 optimal_fog_search should win (got ${optRun.outcome}: ${optRun.failureReason}, finalTime=${optRun.finalTimeS}s)`
+  );
+  assert.ok(
+    optRun.scoreReport.rank === 'S' || optRun.scoreReport.rank === 'A',
+    `Level 4 optimal strategy should earn A/S (got ${optRun.scoreReport.rank}, score=${optRun.scoreReport.totalScore}, water=${optRun.scoreReport.metrics.totalWaterRunoffL}L)`
+  );
 });

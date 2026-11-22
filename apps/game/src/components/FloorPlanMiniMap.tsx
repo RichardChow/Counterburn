@@ -105,6 +105,153 @@ export const FloorPlanMiniMap: React.FC<FloorPlanMiniMapProps> = ({
   selectedRoomId,
   onSelectRoom,
 }) => {
+  const isMultiStory = Boolean(level.building.hasUpperFloor) || (level.building.floors ?? 1) > 1;
+
+  // Multi-story vertical elevation topology map (e.g. Level 4 6-story apartment with central stairwell chimney)
+  if (isMultiStory) {
+    const floorCount = Math.max(2, level.building.floors ?? 6);
+    const totalSectionW = Math.max(...level.rooms.map((r) => r.sectionX + r.sectionWidth));
+    const padX = 24;
+    const padTop = 26;
+    const padBot = 24;
+    const floorH = 38;
+    const scaleX = 19.5;
+    const svgW = totalSectionW * scaleX + padX * 2;
+    const svgH = floorCount * floorH + padTop + padBot;
+    const roofVent = Object.values(truth.openings).find((o) => o.type === 'roof_vent');
+
+    return (
+      <div className="minimap-box">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#f1f5f9' }}>
+            多层立面拓扑图（{floorCount}F 烟囱动线）
+          </span>
+          <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>
+            {level.building.totalAreaM2}m²
+          </span>
+        </div>
+
+        <svg
+          viewBox={`0 0 ${svgW} ${svgH}`}
+          style={{
+            width: '100%',
+            height: 'auto',
+            background: '#070b10',
+            border: '1px solid #243345',
+            borderRadius: 6,
+            display: 'block',
+          }}
+        >
+          <text x={padX} y={14} fill="#7dd3fc" fontSize="9.5">
+            顶层排烟天窗：{roofVent?.status === 'breached' ? '已开启排烟 ▲' : '关闭（蓄热）'}
+          </text>
+
+          {/* Floor index labels */}
+          {Array.from({ length: floorCount }).map((_, idx) => {
+            const fy = padTop + (floorCount - 1 - idx) * floorH;
+            return (
+              <text key={idx} x={4} y={fy + floorH * 0.62} fill="#64748b" fontSize="9.5" fontFamily="monospace">
+                {idx + 1}F
+              </text>
+            );
+          })}
+
+          {level.rooms.map((rCfg) => {
+            const fIdx = rCfg.floorIndex ?? 0;
+            const rx = padX + rCfg.sectionX * scaleX;
+            const ry = padTop + (floorCount - 1 - fIdx) * floorH;
+            const rw = rCfg.sectionWidth * scaleX;
+            const rh = floorH - 2;
+
+            const tRoom = truth.rooms[rCfg.id];
+            const pRoom = perceived.rooms[rCfg.id];
+            const isSelected = selectedRoomId === rCfg.id;
+            const showDetail =
+              viewMode === 'truth' ||
+              viewMode === 'thermal' ||
+              (pRoom && (pRoom.visibility === 'live' || pRoom.visibility === 'reported' || pRoom.visibility === 'thermal'));
+            const tempC = viewMode === 'commander' && pRoom?.smokeTempC !== null ? pRoom.smokeTempC : tRoom.smokeTempC;
+            const hrrKw = viewMode === 'commander' && pRoom?.hrrKw !== null ? pRoom.hrrKw : tRoom.hrrKw;
+
+            let fill = rCfg.isStairwell ? '#111b28' : '#0d141d';
+            if (showDetail) {
+              if (tRoom.collapseWarningActive || tRoom.collapsed) {
+                fill = 'rgba(239, 68, 68, 0.42)';
+              } else if (hrrKw > 30) {
+                fill = 'rgba(234, 88, 12, 0.38)';
+              } else if (tempC > 140) {
+                fill = 'rgba(180, 83, 9, 0.28)';
+              } else {
+                fill = '#15202d';
+              }
+            }
+
+            const hasLockedDoor = Object.values(truth.openings).some(
+              (op) =>
+                (op.toRoomId === rCfg.id || op.fromRoomId === rCfg.id) &&
+                op.status === 'locked'
+            );
+            const crewCount = Object.values(truth.crew).filter(
+              (c) => c.locationRoomId === rCfg.id && c.status !== 'down'
+            ).length;
+            const visibleVictims = Object.values(truth.victims).filter((v) => {
+              if (v.roomId !== rCfg.id || v.status === 'rescued') return false;
+              if (viewMode === 'commander') return v.discovered;
+              if (viewMode === 'thermal') return !v.hidden || v.discovered;
+              return true;
+            });
+
+            return (
+              <g key={rCfg.id} onClick={() => onSelectRoom(rCfg.id)} style={{ cursor: 'pointer' }}>
+                <rect
+                  x={rx}
+                  y={ry}
+                  width={rw}
+                  height={rh}
+                  fill={fill}
+                  stroke={isSelected ? '#38bdf8' : tRoom.collapseWarningActive ? '#ef4444' : '#334155'}
+                  strokeWidth={isSelected ? 2.4 : 1}
+                />
+                <text x={rx + 4} y={ry + 12} fill={isSelected ? '#38bdf8' : '#f1f5f9'} fontSize="8.8" fontWeight="700">
+                  {rCfg.isStairwell ? `${fIdx + 1}F梯` : rCfg.name.replace(/^\dF\s*/, '').slice(0, 6)}
+                </text>
+                {showDetail ? (
+                  <text x={rx + 4} y={ry + 24} fill="#cbd5e1" fontSize="8.2" fontFamily="monospace">
+                    {Math.round(tempC)}℃{tRoom.collapseWarningActive ? ' ⚠' : ''}
+                  </text>
+                ) : pRoom?.suspectedFire ? (
+                  <text x={rx + 4} y={ry + 24} fill="#fbbf24" fontSize="8" fontWeight="700">
+                    ? 误报
+                  </text>
+                ) : (
+                  <text x={rx + 4} y={ry + 24} fill="#64748b" fontSize="8">
+                    {hasLockedDoor ? '🔒锁闭' : '待查'}
+                  </text>
+                )}
+                {crewCount > 0 && (
+                  <circle cx={rx + rw - 9} cy={ry + rh - 9} r={6} fill="#0284c7" stroke="#7dd3fc" strokeWidth="1" />
+                )}
+                {visibleVictims.length > 0 && (
+                  <circle
+                    cx={rx + rw - 9}
+                    cy={ry + 9}
+                    r={5}
+                    fill={visibleVictims.some((v) => v.status === 'critical') ? '#ef4444' : '#fbbf24'}
+                  />
+                )}
+              </g>
+            );
+          })}
+        </svg>
+
+        <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 6, lineHeight: 1.45 }}>
+          <div>动线：1F 单元门 → 中心楼梯井（5–8x 烟囱效应）→ 2F–6F 各户</div>
+          <div>提示：点击「6F 楼梯顶层」可开启楼顶排烟天窗；锁闭防盗门需双人内攻破拆。</div>
+        </div>
+      </div>
+    );
+  }
+
   const padX = 24;
   const padTop = 24;
   const padBot = 28;

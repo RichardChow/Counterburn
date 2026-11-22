@@ -1,14 +1,21 @@
 # Active Context — Counterburn（逆火而行）
 
 ## 当前焦点
-- **M2（Three.js WebGL2 2.5D 电影感渲染管线 + Web Audio 三层音频框架）已完成**（在 `richardMac` Apple M4 / 24GB 上实现、实机验证并推送至本地 bare 仓 `origin/main`）：
-  1. **Three.js (WebGL2) 2.5D 电影感剖面渲染器**（`apps/game/src/renderer/`）：零侵入替换 `CrossSectionView` 2D Canvas，严格保持 `sim-core` 与 React HUD 接口不变。包含《REPLACED》暖橙/青蓝强色温对撞、FOV 30° 固定侧视窄透视 + 拖拽/滑块 **±8° 水平横摆**与**全景抽屉/单房聚焦**、**四层 Z 轴视差（0.3 远景夜城 / 0.7 法线砖墙与家具剪影 / 1.0 玩法判定层 / 1.4 前景梁柱与飘烟）**、每火房 **3–7 Hz 闪烁点光源（上限 ≤4 盏）**、单 DrawCall `InstancedMesh` 180 火星粒子、自定义 **GLSL 体积感烟层 + 界面亮线 + 温度变色 + 前景烟透明度硬上限 `≤0.28`（<30%）**、以及 `ACESFilmicToneMapping` + 半分辨率可选 `UnrealBloomPass` + 暖橙/青蓝 Split-Tone & **FLIR 铁红热成像 `ShaderPass`**，右上角内置实时 `WebGL2 · FPS · DrawCall` 监控条。
-  2. **Web Audio API 三层音频框架**（`apps/game/src/audio/AudioEngine.ts`）：纯程序化合成（零大体积二进制音频包），严守 **信息层（无线电静噪/空呼低压警报/0.3x 接管/违规拦截）> 环境层（火声/爆裂/喷雾水汽/破拆）> 情绪层（低频紧张合成器）**，信息音触发时自动对环境与情绪总线 Ducking（-6.9dB / -13.1dB）。
-  3. **全套验证通过**：**18/18 单测全绿**（`sim-core` 11 项 + `game` UI/Audio/GLSL 7 项），全仓 `typecheck` & `build` 全绿，真实无头 Chrome 完成 `apps/game`（含 Three.js WebGL 渲染路径）与 `apps/editor` 生产包加载验证。
+- **M3-A（第 4 关「六层老住宅」+ 垂直烟囱效应 + 结构坍塌 30–60s 预警 + 多层 2.5D/编辑器通用化）已完成并推送至 `origin/main`**：
+  1. **`packages/sim-core` 多层与五场全开通用化**：
+     - 新增 `floorIndex`、`isStairwell`、`structuralEnduranceS` 与 `'stairwell' | 'roof_vent'` 开口类型；
+     - `SmokeField` 实现**楼梯间烟囱效应**（按 ΔT × 楼层高度以 **6–8 倍水平速率**垂直输运热烟，开放顶层 `roof_vent` 天窗可强力抽排高层积热与降烟层）；
+     - `StructureField` 激活并联动 **0.3x `structural_warning` 接管窗口**（承重余量跌破 36% 强制提前 **30–60 秒**发出无线电与 0.3x 慢镜预警，支持撤离 / 高仰角喷雾冷却保结构 / 硬扛）；
+     - 彻底移除 `commandSystem` / `fogOfWar` / `takeover` / `scoring` / `simulationRunner` 中的第 3 关硬编码，新增户内反锁防盗门破拆拦截。
+  2. **第 4 关数据 `data/levels/level04_apartment.json`（「六层老住宅」，6F / 12 房 / 182.0 m²）**：
+     - 2F 201 户真实起火（预制楼板高热坍塌风险）、中心 1F–6F 敞开楼梯井 + 6F 顶层排烟天窗、4F 402 误报、601 反锁防盗门老人 + 602 母子 + 301 床下隐藏儿童，2 车 6 人双进攻面。
+  3. **零新增操作界面的多层 2.5D 与编辑器升级**：
+     - `CinematicSectionRenderer`（Three.js WebGL2）支持真 6 层楼板、楼梯井斜梯剪影、逐层 1.5m 蓝虚线、结构预警顶板红闪条与动态全景/聚焦取景；
+     - `FloorPlanMiniMap` 与 `apps/editor` 自动适配单层平面图（第 3 关）与多层立面拓扑图（第 4 关）；`CommandPanel` 保持原 11 张指令卡，上下文动态绑定破拆门与顶层天窗排烟。
+  4. **验证全绿**：**23/23 单测通过**（`sim-core` 15 项 + `game` 8 项），全仓 `typecheck` & `build` 全绿，真实无头 Chrome CDP 截图实查第 4 关 6 层 2.5D 画面与 WebGL2 渲染正常。
 
-## 下一步
-1. 在 `richardpc`（**Windows / GTX 1650 4GB**）拉取 `origin/main`，实机检验 1080p 帧率（目标 ≥45–60fps，可对比 Bloom 开/关与 DrawCall 数据）及视觉可读性；
-2. 确认 M2 验收后启动 **M3 系统扩展**（消防站备勤、车辆编成、多关机制如 6 层老住宅烟囱效应与坍塌预警、永久减员纪念墙与衔级成长）。
+## 下一步（等待用户验收 M3-A 后启动 M3-B）
+- 启动 **M3-B（消防站值班备勤 + 90 秒多车编成 + 永久减员纪念墙 + 架空衔级成长与本地存档）**：打通第 3 关晋升解锁第 4 关 2 车编成（水罐车 + 排烟/抢险车取舍），并落跨关永久减员与新人补缺机制。
 
 ## 阻塞点
 - 无。

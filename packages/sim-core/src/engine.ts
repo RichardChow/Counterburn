@@ -63,6 +63,9 @@ export class SimulationEngine {
       rooms[r.id] = {
         id: r.id,
         name: r.name,
+        floorIndex: r.floorIndex ?? 0,
+        isStairwell: Boolean(r.isStairwell),
+        structuralEnduranceS: r.structuralEnduranceS ?? 180,
         areaM2: r.areaM2,
         ceilingHeightM: level.building.ceilingHeightM,
         valueFactor: r.valueFactor,

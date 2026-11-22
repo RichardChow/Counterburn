@@ -120,8 +120,12 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
     }
   };
 
-  const frontDoor = truth.openings['front_security_door'];
-  const southWin = truth.openings['living_south_window'];
+  const primaryDoor = Object.values(truth.openings).find(
+    (op) => op.fromRoomId === 'exterior' && op.type === 'door'
+  );
+  const primaryVent =
+    Object.values(truth.openings).find((op) => op.type === 'roof_vent') ??
+    Object.values(truth.openings).find((op) => op.type === 'window');
 
   return (
     <div className="canvas-wrapper">
@@ -224,7 +228,12 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
             >
               <div className="room-strip-head">
                 <span>{rCfg.name}</span>
-                {tRoom.searched && <span style={{ color: '#86efac', fontSize: 9 }}>已搜</span>}
+                {tRoom.collapseWarningActive && (
+                  <span style={{ color: '#fca5a5', fontSize: 9 }}>⚠结构</span>
+                )}
+                {tRoom.searched && !tRoom.collapseWarningActive && (
+                  <span style={{ color: '#86efac', fontSize: 9 }}>已搜</span>
+                )}
               </div>
               {showDetail ? (
                 <div className="room-strip-meta">
@@ -242,20 +251,26 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
         })}
       </div>
 
-      {/* Exterior Door & Window Status Footer */}
+      {/* Exterior Door & Window / Roof Vent Status Footer */}
       <div className="opening-status-bar">
-        <span>
-          入户防盗门：
-          <strong style={{ color: frontDoor?.status === 'breached' ? '#86efac' : '#fde68a' }}>
-            {frontDoor?.status === 'breached' ? '已破开 [内攻开放]' : '锁闭 (破拆90s)'}
-          </strong>
-        </span>
-        <span>
-          客厅南窗：
-          <strong style={{ color: southWin?.status === 'breached' ? '#7dd3fc' : '#94a3b8' }}>
-            {southWin?.status === 'breached' ? '已破窗排烟' : '关闭'}
-          </strong>
-        </span>
+        {primaryDoor && (
+          <span>
+            {primaryDoor.name}：
+            <strong style={{ color: primaryDoor.status === 'breached' || primaryDoor.status === 'open' ? '#86efac' : '#fde68a' }}>
+              {primaryDoor.status === 'breached' || primaryDoor.status === 'open'
+                ? '已破开 [内攻开放]'
+                : `锁闭 (破拆${primaryDoor.breachDurationS}s)`}
+            </strong>
+          </span>
+        )}
+        {primaryVent && (
+          <span>
+            {primaryVent.name}：
+            <strong style={{ color: primaryVent.status === 'breached' || primaryVent.status === 'open' ? '#7dd3fc' : '#94a3b8' }}>
+              {primaryVent.status === 'breached' || primaryVent.status === 'open' ? '已开启排烟' : '关闭'}
+            </strong>
+          </span>
+        )}
         <span style={{ color: '#64748b' }}>1.5m 蓝色虚线 = 站立失能警戒高度 · 前景飘烟 ≤30% 透明上限</span>
       </div>
     </div>

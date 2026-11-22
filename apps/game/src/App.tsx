@@ -6,6 +6,7 @@ import {
   type LevelConfig,
 } from '@counterburn/sim-core';
 import level03Raw from '@data/levels/level03_house.json';
+import level04Raw from '@data/levels/level04_apartment.json';
 import { CounterburnAudioEngine } from './audio/AudioEngine';
 import { CommandPanel } from './components/CommandPanel';
 import { CrossSectionView, type ViewMode } from './components/CrossSectionView';
@@ -15,7 +16,10 @@ import { RadioFeed } from './components/RadioFeed';
 import { ReplayTimeline, type RouteScoreSnapshot } from './components/ReplayTimeline';
 import { TakeoverModal } from './components/TakeoverModal';
 
-const level03 = level03Raw as unknown as LevelConfig;
+const LEVELS: LevelConfig[] = [
+  level03Raw as unknown as LevelConfig,
+  level04Raw as unknown as LevelConfig,
+];
 
 function formatClock(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -24,14 +28,19 @@ function formatClock(seconds: number): string {
 }
 
 export const App: React.FC = () => {
-  const engineRef = useRef<SimulationEngine>(new SimulationEngine(level03, 20261122));
+  const [activeLevelIdx, setActiveLevelIdx] = useState<number>(0);
+  const currentLevel = LEVELS[activeLevelIdx];
+
+  const engineRef = useRef<SimulationEngine>(new SimulationEngine(LEVELS[0], 20261122));
   const audioRef = useRef<CounterburnAudioEngine>(new CounterburnAudioEngine());
   const [, setVersion] = useState(0);
   const [showBriefing, setShowBriefing] = useState<boolean>(true);
   const [speed, setSpeed] = useState<number>(0);
   const [audioMuted, setAudioMuted] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ViewMode>('commander');
-  const [selectedRoomId, setSelectedRoomId] = useState<string>('living_room');
+  const [selectedRoomId, setSelectedRoomId] = useState<string>(
+    LEVELS[0].rooms.find((r) => r.fireSource)?.id ?? LEVELS[0].rooms[0].id
+  );
   const [selectedCrewIds, setSelectedCrewIds] = useState<string[]>(['ff_1', 'ff_2']);
   const [lastError, setLastError] = useState<string | null>(null);
   const [showScoreModal, setShowScoreModal] = useState<boolean>(false);
@@ -97,7 +106,7 @@ export const App: React.FC = () => {
   const scoreReport = engine.getScoreReport();
 
   const totalBurnedM2 = Object.values(truth.rooms).reduce((s, r) => s + r.burnedAreaM2, 0);
-  const burnedPct = (totalBurnedM2 / level03.building.totalAreaM2) * 100;
+  const burnedPct = (totalBurnedM2 / currentLevel.building.totalAreaM2) * 100;
   const totalWaterL = Object.values(truth.rooms).reduce((s, r) => s + r.standingWaterL, 0);
   const pendingRadioCount = truth.radioQueue.filter((m) => !m.delivered).length;
   const rescuedCount = Object.values(truth.victims).filter((v) => v.status === 'rescued').length;
@@ -168,14 +177,30 @@ export const App: React.FC = () => {
     forceRefresh();
   };
 
-  const handleRestart = () => {
-    engineRef.current = new SimulationEngine(level03, 20261122);
+  const handleSelectLevel = (idx: number) => {
+    const lvl = LEVELS[idx];
+    if (!lvl) return;
+    setActiveLevelIdx(idx);
+    engineRef.current = new SimulationEngine(lvl, 20261122);
     setSpeed(0);
     setShowBriefing(true);
     setPreviousRoute(null);
     setLastError(null);
     setShowScoreModal(false);
-    setSelectedCrewIds(['ff_1', 'ff_2']);
+    setSelectedRoomId(lvl.rooms.find((r) => r.fireSource)?.id ?? lvl.rooms[0].id);
+    setSelectedCrewIds(lvl.dispatch.availableCrew.slice(0, 2).map((c) => c.id));
+    forceRefresh();
+  };
+
+  const handleRestart = () => {
+    engineRef.current = new SimulationEngine(currentLevel, 20261122);
+    setSpeed(0);
+    setShowBriefing(true);
+    setPreviousRoute(null);
+    setLastError(null);
+    setShowScoreModal(false);
+    setSelectedRoomId(currentLevel.rooms.find((r) => r.fireSource)?.id ?? currentLevel.rooms[0].id);
+    setSelectedCrewIds(currentLevel.dispatch.availableCrew.slice(0, 2).map((c) => c.id));
     forceRefresh();
   };
 
@@ -191,7 +216,21 @@ export const App: React.FC = () => {
       <header className="top-bar">
         <div className="brand-block">
           <span className="brand-title">逆火而行 / COUNTERBURN</span>
-          <span className="brand-sub">M2 2.5D 电影管线 · 第 3 关「{level03.name}」</span>
+          <span className="brand-sub">
+            第 {currentLevel.index} 关「{currentLevel.name}」
+          </span>
+          <div style={{ display: 'inline-flex', gap: 4, marginLeft: 4 }}>
+            {LEVELS.map((lvl, idx) => (
+              <button
+                key={lvl.id}
+                className={idx === activeLevelIdx ? 'active' : ''}
+                style={{ padding: '2px 7px', fontSize: 11 }}
+                onClick={() => handleSelectLevel(idx)}
+              >
+                第{lvl.index}关 {lvl.name}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="telemetry-strip">
@@ -205,8 +244,10 @@ export const App: React.FC = () => {
               {burnedPct.toFixed(1)}% ({totalBurnedM2.toFixed(1)}m²)
             </span>
           </div>
-          <div className={`metric-pill ${totalWaterL > 120 ? 'warn' : ''}`}>
-            <span className="metric-label">积水体积 (S≤120L)</span>
+          <div className={`metric-pill ${totalWaterL > currentLevel.benchmarks.waterRunoffLimitL ? 'warn' : ''}`}>
+            <span className="metric-label">
+              积水体积 (S≤{currentLevel.benchmarks.waterRunoffLimitL}L)
+            </span>
             <span className="metric-value">{totalWaterL.toFixed(0)} L</span>
           </div>
           <div className="metric-pill">
@@ -278,7 +319,7 @@ export const App: React.FC = () => {
 
             <div className="viewport-split">
               <CrossSectionView
-                level={level03}
+                level={currentLevel}
                 truth={truth}
                 perceived={perceived}
                 viewMode={viewMode}
@@ -286,7 +327,7 @@ export const App: React.FC = () => {
                 onSelectRoom={setSelectedRoomId}
               />
               <FloorPlanMiniMap
-                level={level03}
+                level={currentLevel}
                 truth={truth}
                 perceived={perceived}
                 viewMode={viewMode}
@@ -306,13 +347,15 @@ export const App: React.FC = () => {
                 <span className="dot" style={{ background: '#38bdf8' }} /> 地面青色 = 积水深度（影响水渍评分）
               </span>
               <span className="legend-item">
-                提示：先「外围热成像」破除厨房误报，再决定是否先破南窗喷雾控烟或双人强破防盗门！
+                {currentLevel.building.hasUpperFloor
+                  ? '提示：先开启 6F 楼顶排烟天窗压制烟囱效应，并警惕 2F 预制楼板结构坍塌预警！'
+                  : '提示：先「外围热成像」破除厨房误报，再决定是否先破南窗喷雾控烟或双人强破防盗门！'}
               </span>
             </div>
           </div>
 
           <ReplayTimeline
-            level={level03}
+            level={currentLevel}
             frames={truth.replayFrames}
             decisions={truth.decisionLog}
             checkpoints={engine.getAvailableCheckpointTimes()}
@@ -341,7 +384,7 @@ export const App: React.FC = () => {
 
       {/* Stage 2: 90s Simplified Dispatch Briefing & Confirmation */}
       {showBriefing && (
-        <DispatchBriefingModal level={level03} onConfirmDispatch={handleConfirmDispatch} />
+        <DispatchBriefingModal level={currentLevel} onConfirmDispatch={handleConfirmDispatch} />
       )}
 
       {/* 0.3x Slow-Motion Critical Takeover Window */}

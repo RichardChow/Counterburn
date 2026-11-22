@@ -9,11 +9,16 @@ import {
   type TacticalStrategyId,
   type VictimMobility,
 } from '@counterburn/sim-core';
-import defaultLevelRaw from '@data/levels/level03_house.json';
+import level03Raw from '@data/levels/level03_house.json';
+import level04Raw from '@data/levels/level04_apartment.json';
 import { CurveCharts } from './components/CurveCharts';
 import { FloorPlanEditorPreview } from './components/FloorPlanEditorPreview';
 
-const DEFAULT_LEVEL = defaultLevelRaw as unknown as LevelConfig;
+const PRESET_LEVELS: LevelConfig[] = [
+  level03Raw as unknown as LevelConfig,
+  level04Raw as unknown as LevelConfig,
+];
+const DEFAULT_LEVEL = PRESET_LEVELS[0];
 
 function cloneLevel(lvl: LevelConfig): LevelConfig {
   return JSON.parse(JSON.stringify(lvl)) as LevelConfig;
@@ -111,10 +116,17 @@ export const App: React.FC = () => {
     reader.readAsText(file);
   };
 
-  const handleReset = () => {
-    setLevel(cloneLevel(DEFAULT_LEVEL));
-    setSelectedRoomId('living_room');
+  const handleLoadPreset = (preset: LevelConfig) => {
+    setLevel(cloneLevel(preset));
+    setSelectedRoomId(preset.rooms.find((r) => r.fireSource)?.id ?? preset.rooms[0].id);
     setMatrixRuns(null);
+    setCopyToast(`已切换预设关卡：第 ${preset.index} 关「${preset.name}」`);
+    setTimeout(() => setCopyToast(null), 2200);
+  };
+
+  const handleReset = () => {
+    const matched = PRESET_LEVELS.find((p) => p.id === level.id) ?? DEFAULT_LEVEL;
+    handleLoadPreset(matched);
   };
 
   const rankBadgeClass =
@@ -135,6 +147,15 @@ export const App: React.FC = () => {
         </div>
 
         <div className="btn-row">
+          {PRESET_LEVELS.map((p) => (
+            <button
+              key={p.id}
+              className={level.id === p.id ? 'tab-active' : ''}
+              onClick={() => handleLoadPreset(p)}
+            >
+              第{p.index}关 {p.name}
+            </button>
+          ))}
           <input
             ref={fileInputRef}
             type="file"
@@ -143,7 +164,7 @@ export const App: React.FC = () => {
             onChange={handleImportJson}
           />
           <button onClick={() => fileInputRef.current?.click()}>导入 JSON</button>
-          <button onClick={handleReset}>恢复第 3 关默认</button>
+          <button onClick={handleReset}>恢复当前关默认</button>
           <button className="amber" onClick={handleRunMatrix}>
             ⚡ 一键跑全策略对比矩阵
           </button>

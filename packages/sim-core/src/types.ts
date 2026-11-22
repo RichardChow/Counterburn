@@ -1,4 +1,4 @@
-export type OpeningType = 'door' | 'window' | 'interior_door';
+export type OpeningType = 'door' | 'window' | 'interior_door' | 'stairwell' | 'roof_vent';
 export type OpeningStatus = 'locked' | 'closed' | 'ajar' | 'open' | 'breached';
 export type NozzleMode = 'direct' | 'fog' | 'curtain';
 export type VictimMobility = 'mobile' | 'carried_single' | 'immobile';
@@ -29,6 +29,9 @@ export interface FireSourceConfig {
 export interface RoomConfig {
   id: string;
   name: string;
+  floorIndex?: number; // 0-based floor (defaults to 0 for single-story)
+  isStairwell?: boolean;
+  structuralEnduranceS?: number; // thermal endurance under sustained >380C heat
   x: number;
   y: number;
   widthM: number;
@@ -98,6 +101,7 @@ export interface LevelConfig {
     depthM: number;
     ceilingHeightM: number;
     totalAreaM2: number;
+    floors?: number;
     hasUpperFloor: boolean;
     collapseEnabled: boolean;
   };
@@ -106,6 +110,7 @@ export interface LevelConfig {
     radioDelayMaxS: number;
     falseReportRoomId?: string;
     falseReportMessage?: string;
+    informantMessage?: string;
     availableCrew: CrewConfig[];
   };
   rooms: RoomConfig[];
@@ -117,6 +122,9 @@ export interface LevelConfig {
 export interface RoomState {
   id: string;
   name: string;
+  floorIndex: number;
+  isStairwell: boolean;
+  structuralEnduranceS: number;
   areaM2: number;
   ceilingHeightM: number;
   valueFactor: number;

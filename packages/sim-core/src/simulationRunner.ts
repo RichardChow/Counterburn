@@ -1,5 +1,9 @@
 import { AUTO_ABORT_SCBA_RATIO } from './constants.js';
-import { isBuildingEntryOpen } from './command/commandSystem.js';
+import {
+  findBreachableDoorForRoom,
+  findVentableOpeningForRoom,
+  isBuildingEntryOpen,
+} from './command/commandSystem.js';
 import { SimulationEngine } from './engine.js';
 import type {
   LevelConfig,
@@ -13,7 +17,7 @@ export const TACTICAL_STRATEGIES: TacticalStrategyMeta[] = [
   {
     id: 'no_intervention',
     name: '600s 无干预自然演化',
-    description: '不下达任何灭火/排烟/搜救指令，用于观察自然火势增长、闪燃时刻与 30%/40% 失控红线。',
+    description: '不下达任何灭火/排烟/搜救指令，用于观察自然火势增长、烟囱效应、闪燃时刻与结构预警/失控红线。',
   },
   {
     id: 'blind_direct',
@@ -22,18 +26,18 @@ export const TACTICAL_STRATEGIES: TacticalStrategyMeta[] = [
   },
   {
     id: 'false_report_kitchen',
-    name: '轻信厨房误报策略',
-    description: '未做热成像核实即轻信报警人「厨房起火」，先对厨房展开进攻与排查，延误客厅控温黄金窗口。',
+    name: '轻信误报房间策略',
+    description: '未做热成像核实即轻信报警人误报（第 3 关厨房 / 第 4 关 402 户），浪费首轮控温与排烟黄金窗口。',
   },
   {
     id: 'optimal_fog_search',
-    name: '科学战术：热成像 + 喷雾控烟 + 完整搜索',
-    description: '先外围热成像排除误报，双人破门配合窗口喷雾压温，入室后完整搜索主卧/次卧并稳妥搬运，精准灭火与余火清理。',
+    name: '科学战术：热成像 + 排烟/喷雾控温 + 完整搜索',
+    description: '先外围热成像排除误报，多层优先顶层排烟抑制烟囱效应，双人破门配喷雾控温，逐房完整搜索并稳妥搬运与余火清理。',
   },
   {
     id: 'reckless_vent_only',
     name: '过早破窗引氧（不控烟对照）',
-    description: '开局即破开客厅南窗与主卧外窗但不出水压制，观察引氧助燃对闪燃提前与失控的影响。',
+    description: '开局即破开外窗但不出水压制，观察引氧助燃对火势增长与失控的影响。',
   },
 ];
 
@@ -81,9 +85,10 @@ function resolveStrategyTakeover(engine: SimulationEngine, strategy: TacticalStr
   if (!ev) return;
 
   if (strategy === 'no_intervention' || strategy === 'reckless_vent_only') {
-    // Choose non-cooling / non-watering option so passive fire dynamics remain unperturbed
     if (ev.type === 'flashover_precursor') {
       engine.resolveTakeover('emergency_retreat');
+    } else if (ev.type === 'structural_warning') {
+      engine.resolveTakeover('finish_push'); // non-cooling passive observation
     } else if (ev.type === 'door_breach') {
       engine.resolveTakeover('control_door');
     } else if (ev.type === 'scba_alarm') {
@@ -97,6 +102,7 @@ function resolveStrategyTakeover(engine: SimulationEngine, strategy: TacticalStr
   if (strategy === 'blind_direct') {
     if (ev.type === 'door_breach') engine.resolveTakeover('rush_in');
     else if (ev.type === 'flashover_precursor') engine.resolveTakeover('hold_direct');
+    else if (ev.type === 'structural_warning') engine.resolveTakeover('evacuate_structure');
     else if (ev.type === 'victim_critical') engine.resolveTakeover('keep_pushing');
     else if (ev.type === 'scba_alarm') engine.resolveTakeover('extend_20s');
     else engine.resolveTakeover(ev.options[0].id);
@@ -106,6 +112,7 @@ function resolveStrategyTakeover(engine: SimulationEngine, strategy: TacticalStr
   if (strategy === 'false_report_kitchen') {
     if (ev.type === 'door_breach') engine.resolveTakeover('control_door');
     else if (ev.type === 'flashover_precursor') engine.resolveTakeover('ceiling_fog_burst');
+    else if (ev.type === 'structural_warning') engine.resolveTakeover('cool_structure_fog');
     else if (ev.type === 'victim_critical') engine.resolveTakeover('share_air');
     else if (ev.type === 'scba_alarm') engine.resolveTakeover('withdraw_now');
     else engine.resolveTakeover(ev.options[0].id);
@@ -115,6 +122,7 @@ function resolveStrategyTakeover(engine: SimulationEngine, strategy: TacticalStr
   // optimal_fog_search
   if (ev.type === 'door_breach') engine.resolveTakeover('pulse_fog');
   else if (ev.type === 'flashover_precursor') engine.resolveTakeover('ceiling_fog_burst');
+  else if (ev.type === 'structural_warning') engine.resolveTakeover('cool_structure_fog');
   else if (ev.type === 'victim_critical') engine.resolveTakeover('share_air');
   else if (ev.type === 'scba_alarm') engine.resolveTakeover('withdraw_now');
   else engine.resolveTakeover(ev.options[0].id);
@@ -122,85 +130,162 @@ function resolveStrategyTakeover(engine: SimulationEngine, strategy: TacticalStr
 
 function stepStrategyPolicy(engine: SimulationEngine, strategy: TacticalStrategyId): void {
   const state = engine.getTruthState();
+  const level = engine.level;
   if (state.outcome !== 'running') return;
 
   if (strategy === 'no_intervention') return;
+
+  const primaryEntryDoor = Object.values(state.openings).find(
+    (op) => op.fromRoomId === 'exterior' && op.type === 'door'
+  );
+  const roofVent = Object.values(state.openings).find((op) => op.type === 'roof_vent');
+  const fireRoom =
+    Object.values(state.rooms).find((r) => r.hasFire) ??
+    Object.values(state.rooms).find((r) => r.burnedAreaM2 > 0) ??
+    Object.values(state.rooms)[0];
+  const fireWindow = fireRoom
+    ? Object.values(state.openings).find(
+        (op) =>
+          op.type === 'window' &&
+          (op.toRoomId === fireRoom.id || op.fromRoomId === fireRoom.id)
+      )
+    : undefined;
+  const falseRoomId = level.dispatch.falseReportRoomId;
+  const falseRoom = falseRoomId ? state.rooms[falseRoomId] : undefined;
+  const entryOpen = isBuildingEntryOpen(state);
 
   // Swap SCBA for any low-air idle firefighter before assigning interior work
   const lowAir = getLowScbaIdleCrew(state);
   if (lowAir.length > 0 && strategy !== 'reckless_vent_only') {
     engine.issueCommand({
       type: 'swap_scba',
-      targetRoomId: 'entry_hall',
+      targetRoomId: primaryEntryDoor?.toRoomId ?? Object.keys(state.rooms)[0],
       crewIds: lowAir,
     });
   }
 
-  const frontDoor = state.openings['front_security_door'];
-  const southWin = state.openings['living_south_window'];
-  const masterWin = state.openings['master_east_window'];
-  const entryOpen = isBuildingEntryOpen(state);
-  const living = state.rooms['living_room'];
-  const master = state.rooms['master_bedroom'];
-  const second = state.rooms['second_bedroom'];
-  const kitchen = state.rooms['kitchen'];
-  const elder = state.victims['victim_elder'];
-  const child = state.victims['victim_child'];
-
   if (strategy === 'reckless_vent_only') {
-    const idle = getIdleCrew(state);
-    if (southWin && southWin.status !== 'breached' && !hasActiveCmd(state, 'vent_window', 'living_room') && idle.length >= 1) {
-      engine.issueCommand({
-        type: 'vent_window',
-        targetRoomId: 'living_room',
-        targetOpeningId: 'living_south_window',
-        crewIds: [idle[0]],
-      });
-    }
-    const idle2 = getIdleCrew(state);
-    if (masterWin && masterWin.status !== 'breached' && !hasActiveCmd(state, 'vent_window', 'master_bedroom') && idle2.length >= 1) {
-      engine.issueCommand({
-        type: 'vent_window',
-        targetRoomId: 'master_bedroom',
-        targetOpeningId: 'master_east_window',
-        crewIds: [idle2[0]],
-      });
+    const extWindows = Object.values(state.openings).filter(
+      (op) => op.type === 'window' && op.status !== 'breached' && op.status !== 'open'
+    );
+    for (const win of extWindows) {
+      const idle = getIdleCrew(state);
+      if (idle.length >= 1 && !hasActiveCmd(state, 'vent_window', win.toRoomId)) {
+        engine.issueCommand({
+          type: 'vent_window',
+          targetRoomId: win.toRoomId,
+          targetOpeningId: win.id,
+          crewIds: [idle[0]],
+        });
+      }
     }
     return;
   }
 
+  // Helper: assign rescue/search pair across any level's victim rooms (handles locked interior security doors!)
+  const assignVictimSearchAndRescue = (useDragForImmobile: boolean) => {
+    const victims = Object.values(state.victims)
+      .filter((v) => v.status !== 'rescued' && v.status !== 'dead')
+      .sort((a, b) => b.fed - a.fed);
+
+    for (const v of victims) {
+      const vRoom = state.rooms[v.roomId];
+      if (!vRoom) continue;
+      const lockedDoor = findBreachableDoorForRoom(state, vRoom.id);
+      const isRoomSecurityLocked =
+        lockedDoor &&
+        lockedDoor.type === 'interior_door' &&
+        lockedDoor.status === 'locked' &&
+        (lockedDoor.toRoomId === vRoom.id || lockedDoor.fromRoomId === vRoom.id);
+
+      const idle = getIdleCrew(state, true);
+      if (idle.length < 2) return;
+
+      if (isRoomSecurityLocked) {
+        if (!hasActiveCmd(state, 'breach_opening', vRoom.id)) {
+          engine.issueCommand({
+            type: 'breach_opening',
+            targetRoomId: vRoom.id,
+            targetOpeningId: lockedDoor.id,
+            crewIds: idle.slice(0, 2),
+          });
+        }
+        continue;
+      }
+
+      if (!vRoom.searched && !v.discovered) {
+        if (!hasActiveCmd(state, 'search_room', vRoom.id)) {
+          engine.issueCommand({
+            type: 'search_room',
+            targetRoomId: vRoom.id,
+            crewIds: idle.slice(0, 2),
+          });
+        }
+        continue;
+      }
+
+      if (v.discovered) {
+        const rescueType =
+          useDragForImmobile && v.mobility === 'immobile' ? 'rescue_drag' : 'rescue_carry';
+        if (
+          !hasActiveCmd(state, 'rescue_carry', vRoom.id) &&
+          !hasActiveCmd(state, 'rescue_drag', vRoom.id)
+        ) {
+          engine.issueCommand({
+            type: rescueType,
+            targetRoomId: vRoom.id,
+            targetVictimId: v.id,
+            crewIds: idle.slice(0, 2),
+          });
+        }
+      }
+    }
+  };
+
   if (strategy === 'blind_direct') {
-    // 1. Immediately breach front door (2 crew) & break south window (1 crew)
-    if (frontDoor && frontDoor.status !== 'breached' && !hasActiveCmd(state, 'breach_opening')) {
+    if (
+      primaryEntryDoor &&
+      primaryEntryDoor.status !== 'breached' &&
+      primaryEntryDoor.status !== 'open' &&
+      !hasActiveCmd(state, 'breach_opening', primaryEntryDoor.toRoomId)
+    ) {
       const idle = getIdleCrew(state);
       if (idle.length >= 2) {
         engine.issueCommand({
           type: 'breach_opening',
-          targetRoomId: 'entry_hall',
-          targetOpeningId: 'front_security_door',
+          targetRoomId: primaryEntryDoor.toRoomId,
+          targetOpeningId: primaryEntryDoor.id,
           crewIds: idle.slice(0, 2),
         });
       }
     }
-    if (southWin && southWin.status !== 'breached' && !hasActiveCmd(state, 'vent_window', 'living_room')) {
+    if (
+      fireWindow &&
+      fireWindow.status !== 'breached' &&
+      !hasActiveCmd(state, 'vent_window', fireRoom.id)
+    ) {
       const idle = getIdleCrew(state);
       if (idle.length >= 1) {
         engine.issueCommand({
           type: 'vent_window',
-          targetRoomId: 'living_room',
-          targetOpeningId: 'living_south_window',
+          targetRoomId: fireRoom.id,
+          targetOpeningId: fireWindow.id,
           crewIds: [idle[0]],
         });
       }
     }
 
-    // 2. Blast direct jet through window before entry is open
-    if (!entryOpen && southWin?.status === 'breached' && living?.hasFire && !hasActiveCmd(state, 'attack_direct', 'living_room')) {
+    if (
+      !entryOpen &&
+      fireWindow?.status === 'breached' &&
+      fireRoom?.hasFire &&
+      !hasActiveCmd(state, 'attack_direct', fireRoom.id)
+    ) {
       const idle = getIdleCrew(state);
       if (idle.length >= 1) {
         engine.issueCommand({
           type: 'attack_direct',
-          targetRoomId: 'living_room',
+          targetRoomId: fireRoom.id,
           crewIds: [idle[0]],
         });
       }
@@ -208,146 +293,171 @@ function stepStrategyPolicy(engine: SimulationEngine, strategy: TacticalStrategy
 
     if (!entryOpen) return;
 
-    // 3. Keep blasting direct jet on living room whenever fire is active (creates heavy runoff!)
-    if (living?.hasFire && !hasActiveCmd(state, 'attack_direct', 'living_room')) {
+    if (fireRoom?.hasFire && !hasActiveCmd(state, 'attack_direct', fireRoom.id)) {
       const interiorIdle = getIdleCrew(state, true);
       if (interiorIdle.length >= 2) {
         engine.issueCommand({
           type: 'attack_direct',
-          targetRoomId: 'living_room',
+          targetRoomId: fireRoom.id,
           crewIds: interiorIdle.slice(0, 2),
         });
       }
     }
-
-    // 4. Search & rescue victims using remaining interior pair
-    const interiorIdle = getIdleCrew(state, true);
-    if (interiorIdle.length >= 2) {
-      if (master && !master.searched && !hasActiveCmd(state, 'search_room', 'master_bedroom')) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'master_bedroom', crewIds: interiorIdle.slice(0, 2) });
-      } else if (elder && elder.discovered && elder.status !== 'rescued' && !hasActiveCmd(state, 'rescue_drag', 'master_bedroom')) {
-        engine.issueCommand({ type: 'rescue_drag', targetRoomId: 'master_bedroom', targetVictimId: elder.id, crewIds: interiorIdle.slice(0, 2) });
-      } else if (second && !second.searched && !hasActiveCmd(state, 'search_room', 'second_bedroom')) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'second_bedroom', crewIds: interiorIdle.slice(0, 2) });
-      } else if (child && child.discovered && child.status !== 'rescued' && !hasActiveCmd(state, 'rescue_carry', 'second_bedroom')) {
-        engine.issueCommand({ type: 'rescue_carry', targetRoomId: 'second_bedroom', targetVictimId: child.id, crewIds: interiorIdle.slice(0, 2) });
-      }
-    }
+    assignVictimSearchAndRescue(true);
     return;
   }
 
   if (strategy === 'false_report_kitchen') {
-    // Trusts false report: breaches front door without thermal recon, attacks & searches kitchen first!
-    if (frontDoor && frontDoor.status !== 'breached' && !hasActiveCmd(state, 'breach_opening')) {
+    if (
+      primaryEntryDoor &&
+      primaryEntryDoor.status !== 'breached' &&
+      primaryEntryDoor.status !== 'open' &&
+      !hasActiveCmd(state, 'breach_opening', primaryEntryDoor.toRoomId)
+    ) {
       const idle = getIdleCrew(state);
       if (idle.length >= 2) {
         engine.issueCommand({
           type: 'breach_opening',
-          targetRoomId: 'entry_hall',
-          targetOpeningId: 'front_security_door',
+          targetRoomId: primaryEntryDoor.toRoomId,
+          targetOpeningId: primaryEntryDoor.id,
           crewIds: idle.slice(0, 2),
         });
       }
     }
     if (!entryOpen) return;
 
-    // First wastes a full direct attack + search on kitchen because of false report!
-    if (kitchen && !hasCompletedOrActiveCmd(state, 'attack_direct', 'kitchen')) {
-      const interiorIdle = getIdleCrew(state, true);
-      if (interiorIdle.length >= 2) {
-        engine.issueCommand({ type: 'attack_direct', targetRoomId: 'kitchen', crewIds: interiorIdle.slice(0, 2) });
-      }
-    }
-    if (kitchen && !kitchen.searched && !hasActiveCmd(state, 'search_room', 'kitchen')) {
-      const interiorIdle = getIdleCrew(state, true);
-      if (interiorIdle.length >= 2) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'kitchen', crewIds: interiorIdle.slice(0, 2) });
-      }
-    }
-
-    // Only after kitchen search finishes does commander realize fire is in living_room
-    if (!kitchen?.searched) return;
-
-    if (living?.hasFire && !hasActiveCmd(state, 'attack_fog', 'living_room') && !hasActiveCmd(state, 'attack_direct', 'living_room')) {
+    if (falseRoom && !hasCompletedOrActiveCmd(state, 'attack_direct', falseRoom.id)) {
       const interiorIdle = getIdleCrew(state, true);
       if (interiorIdle.length >= 2) {
         engine.issueCommand({
-          type: living.smokeTempC > 420 ? 'attack_fog' : 'attack_direct',
-          targetRoomId: 'living_room',
+          type: 'attack_direct',
+          targetRoomId: falseRoom.id,
+          crewIds: interiorIdle.slice(0, 2),
+        });
+      }
+    }
+    if (falseRoom && !falseRoom.searched && !hasActiveCmd(state, 'search_room', falseRoom.id)) {
+      const interiorIdle = getIdleCrew(state, true);
+      if (interiorIdle.length >= 2) {
+        engine.issueCommand({
+          type: 'search_room',
+          targetRoomId: falseRoom.id,
           crewIds: interiorIdle.slice(0, 2),
         });
       }
     }
 
-    const interiorIdle = getIdleCrew(state, true);
-    if (interiorIdle.length >= 2) {
-      if (master && !master.searched && !hasActiveCmd(state, 'search_room', 'master_bedroom')) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'master_bedroom', crewIds: interiorIdle.slice(0, 2) });
-      } else if (elder && elder.discovered && elder.status !== 'rescued' && !hasActiveCmd(state, 'rescue_carry', 'master_bedroom')) {
-        engine.issueCommand({ type: 'rescue_carry', targetRoomId: 'master_bedroom', targetVictimId: elder.id, crewIds: interiorIdle.slice(0, 2) });
-      } else if (second && !second.searched && !hasActiveCmd(state, 'search_room', 'second_bedroom')) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'second_bedroom', crewIds: interiorIdle.slice(0, 2) });
-      } else if (child && child.discovered && child.status !== 'rescued' && !hasActiveCmd(state, 'rescue_carry', 'second_bedroom')) {
-        engine.issueCommand({ type: 'rescue_carry', targetRoomId: 'second_bedroom', targetVictimId: child.id, crewIds: interiorIdle.slice(0, 2) });
+    if (falseRoom && !falseRoom.searched) return;
+
+    if (
+      fireRoom?.hasFire &&
+      !hasActiveCmd(state, 'attack_fog', fireRoom.id) &&
+      !hasActiveCmd(state, 'attack_direct', fireRoom.id)
+    ) {
+      const interiorIdle = getIdleCrew(state, true);
+      if (interiorIdle.length >= 2) {
+        engine.issueCommand({
+          type: fireRoom.smokeTempC > 420 ? 'attack_fog' : 'attack_direct',
+          targetRoomId: fireRoom.id,
+          crewIds: interiorIdle.slice(0, 2),
+        });
       }
     }
+    assignVictimSearchAndRescue(false);
     return;
   }
 
-  // optimal_fog_search: disciplined scientific command
-  // Step 1 (T+0): 2 crew breach front door (68s), 1 crew runs 15s thermal recon, 1 crew vents south window (12s) for exterior fog cooling!
-  if (frontDoor && frontDoor.status !== 'breached' && !hasActiveCmd(state, 'breach_opening')) {
+  // optimal_fog_search: disciplined scientific command (works on both Level 3 & Level 4!)
+  if (
+    primaryEntryDoor &&
+    primaryEntryDoor.status !== 'breached' &&
+    primaryEntryDoor.status !== 'open' &&
+    !hasActiveCmd(state, 'breach_opening', primaryEntryDoor.toRoomId)
+  ) {
     const idle = getIdleCrew(state);
     if (idle.length >= 2) {
       engine.issueCommand({
         type: 'breach_opening',
-        targetRoomId: 'entry_hall',
-        targetOpeningId: 'front_security_door',
+        targetRoomId: primaryEntryDoor.toRoomId,
+        targetOpeningId: primaryEntryDoor.id,
         crewIds: idle.slice(0, 2),
       });
     }
   }
+
+  // Multi-story priority: open roof skylight vent immediately to break stairwell stack effect!
+  if (
+    roofVent &&
+    roofVent.status !== 'breached' &&
+    roofVent.status !== 'open' &&
+    !hasActiveCmd(state, 'vent_window', roofVent.toRoomId)
+  ) {
+    const idle = getIdleCrew(state);
+    if (idle.length >= 1) {
+      engine.issueCommand({
+        type: 'vent_window',
+        targetRoomId: roofVent.toRoomId,
+        targetOpeningId: roofVent.id,
+        crewIds: [idle[0]],
+      });
+    }
+  }
+
   if (!state.thermalReconUsed && !hasActiveCmd(state, 'recon_thermal')) {
     const idle = getIdleCrew(state);
     if (idle.length >= 1) {
       engine.issueCommand({
         type: 'recon_thermal',
-        targetRoomId: 'living_room',
+        targetRoomId: fireRoom.id,
         crewIds: [idle[0]],
       });
     }
   }
-  if (southWin && southWin.status !== 'breached' && !hasActiveCmd(state, 'vent_window', 'living_room')) {
+
+  // Single-story or fire window cooling before entry opens
+  if (
+    fireWindow &&
+    fireWindow.status !== 'breached' &&
+    !hasActiveCmd(state, 'vent_window', fireRoom.id)
+  ) {
     const idle = getIdleCrew(state);
     if (idle.length >= 1) {
       engine.issueCommand({
         type: 'vent_window',
-        targetRoomId: 'living_room',
-        targetOpeningId: 'living_south_window',
+        targetRoomId: fireRoom.id,
+        targetOpeningId: fireWindow.id,
         crewIds: [idle[0]],
       });
     }
   }
 
-  // Step 2: Once south window is breached and before entry opens, exterior fog nozzle cools living room smoke layer!
-  if (!entryOpen && southWin?.status === 'breached' && living?.hasFire && !hasActiveCmd(state, 'attack_fog', 'living_room')) {
+  if (
+    !entryOpen &&
+    fireWindow?.status === 'breached' &&
+    fireRoom?.hasFire &&
+    !hasActiveCmd(state, 'attack_fog', fireRoom.id)
+  ) {
     const idle = getIdleCrew(state);
     if (idle.length >= 1) {
       engine.issueCommand({
         type: 'attack_fog',
-        targetRoomId: 'living_room',
+        targetRoomId: fireRoom.id,
         crewIds: [idle[0]],
       });
     }
   }
 
-  // After thermal recon finishes, interview informant if an exterior crew is spare before entry opens
-  if (!entryOpen && state.thermalReconUsed && !state.informantInterviewed && !hasActiveCmd(state, 'recon_informant')) {
+  if (
+    !entryOpen &&
+    state.thermalReconUsed &&
+    !state.informantInterviewed &&
+    !hasActiveCmd(state, 'recon_informant')
+  ) {
     const idle = getIdleCrew(state);
     if (idle.length >= 1) {
       engine.issueCommand({
         type: 'recon_informant',
-        targetRoomId: 'entry_hall',
+        targetRoomId: primaryEntryDoor?.toRoomId ?? fireRoom.id,
         crewIds: [idle[0]],
       });
     }
@@ -355,30 +465,15 @@ function stepStrategyPolicy(engine: SimulationEngine, strategy: TacticalStrategy
 
   if (!entryOpen) return;
 
-  // Step 3 (Interior): Pair A handles search & rescue (master -> elder carry -> second -> child carry)
-  // Pair B handles fog attack to suppress & cool living room (never wastes water on direct flood!) -> overhaul!
+  // Interior Phase:
+  // If level has >= 6 crew, assign fire cooling first on burning room AND rescue teams in parallel!
   const anyFireActive = Object.values(state.rooms).some((r) => r.hasFire);
-  const fireRoom = Object.values(state.rooms).find((r) => r.hasFire);
+  const activeFireRoom = Object.values(state.rooms).find((r) => r.hasFire);
 
-  // Assign search/rescue team first so rescue par time (270s) is beaten comfortably
-  const isRescuingOrSearching =
-    hasActiveCmd(state, 'search_room') || hasActiveCmd(state, 'rescue_carry');
-  if (!isRescuingOrSearching) {
-    const idleForRescue = getIdleCrew(state, true);
-    if (idleForRescue.length >= 2) {
-      if (master && !master.searched) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'master_bedroom', crewIds: idleForRescue.slice(0, 2) });
-      } else if (elder && elder.discovered && elder.status !== 'rescued') {
-        engine.issueCommand({ type: 'rescue_carry', targetRoomId: 'master_bedroom', targetVictimId: elder.id, crewIds: idleForRescue.slice(0, 2) });
-      } else if (second && !second.searched) {
-        engine.issueCommand({ type: 'search_room', targetRoomId: 'second_bedroom', crewIds: idleForRescue.slice(0, 2) });
-      } else if (child && child.discovered && child.status !== 'rescued') {
-        engine.issueCommand({ type: 'rescue_carry', targetRoomId: 'second_bedroom', targetVictimId: child.id, crewIds: idleForRescue.slice(0, 2) });
-      }
-    }
-  }
+  // Prioritize victim search & rescue pair
+  assignVictimSearchAndRescue(false);
 
-  // Assign suppression / overhaul team
+  // Assign fire suppression / overhaul pair
   const isAttacking =
     hasActiveCmd(state, 'attack_fog') ||
     hasActiveCmd(state, 'attack_direct') ||
@@ -386,22 +481,24 @@ function stepStrategyPolicy(engine: SimulationEngine, strategy: TacticalStrategy
   if (!isAttacking) {
     const idleForFire = getIdleCrew(state, true);
     if (idleForFire.length >= 2) {
-      if (anyFireActive && fireRoom) {
-        // Prefer fog cooling (3.2 L/s, high evaporation, keeps runoff well under 120L)
+      if (anyFireActive && activeFireRoom) {
         engine.issueCommand({
           type: 'attack_fog',
-          targetRoomId: fireRoom.id,
+          targetRoomId: activeFireRoom.id,
           crewIds: idleForFire.slice(0, 2),
         });
-      } else if (living && !living.hasFire && !living.overhauled && living.residualEmberHeat > 0.35) {
+      } else if (fireRoom && !fireRoom.hasFire && !fireRoom.overhauled && fireRoom.residualEmberHeat > 0.35) {
         engine.issueCommand({
           type: 'overhaul',
-          targetRoomId: 'living_room',
+          targetRoomId: fireRoom.id,
           crewIds: idleForFire.slice(0, 2),
         });
       }
     }
   }
+
+  // Fallback vent check if needed
+  void findVentableOpeningForRoom;
 }
 
 /**

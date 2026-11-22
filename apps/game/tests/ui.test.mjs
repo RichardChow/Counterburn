@@ -219,3 +219,41 @@ test('M2 CrossSectionView renders 2.5D camera controls, Bloom toggle, and 6-room
   assert.match(html, /误报待核实/);
   assert.match(html, /1\.5m 蓝色虚线/);
 });
+
+test('M3-A Multi-story Level 4 renders 6-floor elevation minimap and contextual roof-vent / security-door cards without adding new HUD panels', async () => {
+  const level04Path = path.resolve(gameRoot, '../../data/levels/level04_apartment.json');
+  const level04 = JSON.parse(fs.readFileSync(level04Path, 'utf-8'));
+  const { SimulationEngine } = await viteServer.ssrLoadModule('@counterburn/sim-core');
+  const { FloorPlanMiniMap } = await viteServer.ssrLoadModule('/src/components/FloorPlanMiniMap.tsx');
+  const { CommandPanel } = await viteServer.ssrLoadModule('/src/components/CommandPanel.tsx');
+
+  const engine = new SimulationEngine(level04, 20261122);
+  const miniHtml = renderToStaticMarkup(
+    React.createElement(FloorPlanMiniMap, {
+      level: level04,
+      truth: engine.getTruthState(),
+      perceived: engine.getPerceivedState(),
+      viewMode: 'commander',
+      selectedRoomId: 'stair_6',
+      onSelectRoom: () => {},
+    })
+  );
+  assert.match(miniHtml, /多层立面拓扑图（6F 烟囱动线）/);
+  assert.match(miniHtml, /顶层排烟天窗/);
+  assert.match(miniHtml, /6F/);
+  assert.match(miniHtml, /1F/);
+
+  const cmdHtml = renderToStaticMarkup(
+    React.createElement(CommandPanel, {
+      truth: engine.getTruthState(),
+      selectedRoomId: 'stair_6',
+      selectedCrewIds: ['ff_1', 'ff_2'],
+      onToggleCrew: () => {},
+      onIssueCommand: () => {},
+      onAbortCommand: () => {},
+      lastError: null,
+    })
+  );
+  assert.match(cmdHtml, /开启：6F 楼顶排烟天窗/);
+  assert.match(cmdHtml, /破拆：1F 单元防盗门/);
+});
