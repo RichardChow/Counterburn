@@ -2,18 +2,31 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   SIM_DT,
   SimulationEngine,
+  applyMissionResultToCampaign,
+  getRankSpec,
+  prepareMissionLevel,
+  toggleCrewRest,
+  type CampaignSettlementSummary,
+  type CampaignState,
   type CommandRequest,
   type LevelConfig,
+  type VehicleTypeId,
 } from '@counterburn/sim-core';
 import level03Raw from '@data/levels/level03_house.json';
 import level04Raw from '@data/levels/level04_apartment.json';
 import { CounterburnAudioEngine } from './audio/AudioEngine';
+import {
+  loadCampaignState,
+  resetCampaignStorage,
+  saveCampaignState,
+} from './campaign/storage';
 import { CommandPanel } from './components/CommandPanel';
 import { CrossSectionView, type ViewMode } from './components/CrossSectionView';
 import { DispatchBriefingModal } from './components/DispatchBriefingModal';
 import { FloorPlanMiniMap } from './components/FloorPlanMiniMap';
 import { RadioFeed } from './components/RadioFeed';
 import { ReplayTimeline, type RouteScoreSnapshot } from './components/ReplayTimeline';
+import { StationDutyModal } from './components/StationDutyModal';
 import { TakeoverModal } from './components/TakeoverModal';
 
 const LEVELS: LevelConfig[] = [
@@ -28,8 +41,15 @@ function formatClock(seconds: number): string {
 }
 
 export const App: React.FC = () => {
+  const [campaign, setCampaign] = useState<CampaignState>(() => loadCampaignState());
   const [activeLevelIdx, setActiveLevelIdx] = useState<number>(0);
-  const currentLevel = LEVELS[activeLevelIdx];
+  const [dispatchedVehicles, setDispatchedVehicles] = useState<VehicleTypeId[]>(['water_tender']);
+  const [activeMissionLevel, setActiveMissionLevel] = useState<LevelConfig>(LEVELS[0]);
+  const [showStationModal, setShowStationModal] = useState<boolean>(false);
+  const [settlementSummary, setSettlementSummary] = useState<CampaignSettlementSummary | null>(null);
+  const missionSettledRef = useRef<boolean>(false);
+
+  const baseLevel = LEVELS[activeLevelIdx];
 
   const engineRef = useRef<SimulationEngine>(new SimulationEngine(LEVELS[0], 20261122));
   const audioRef = useRef<CounterburnAudioEngine>(new CounterburnAudioEngine());
@@ -47,6 +67,29 @@ export const App: React.FC = () => {
   const [previousRoute, setPreviousRoute] = useState<RouteScoreSnapshot | null>(null);
 
   const forceRefresh = useCallback(() => setVersion((v) => v + 1), []);
+
+  const settleMissionOnce = useCallback(
+    (eng: SimulationEngine) => {
+      if (missionSettledRef.current) return;
+      const t = eng.getTruthState();
+      if (t.outcome !== 'victory' && t.outcome !== 'failed') return;
+      missionSettledRef.current = true;
+      const rep = eng.getScoreReport();
+      setCampaign((prev) => {
+        const { nextState, summary } = applyMissionResultToCampaign(
+          prev,
+          eng.level,
+          t,
+          rep,
+          dispatchedVehicles
+        );
+        saveCampaignState(nextState);
+        setSettlementSummary(summary);
+        return nextState;
+      });
+    },
+    [dispatchedVehicles]
+  );
 
   // Fixed-timestep 10 Hz simulation loop driven by requestAnimationFrame
   useEffect(() => {
@@ -72,6 +115,7 @@ export const App: React.FC = () => {
           acc -= SIM_DT;
           stepped = true;
           if (engine.getTruthState().outcome !== 'running') {
+            settleMissionOnce(engine);
             setShowScoreModal(true);
             break;
           }
@@ -93,7 +137,7 @@ export const App: React.FC = () => {
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [speed, forceRefresh]);
+  }, [speed, forceRefresh, settleMissionOnce]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -106,11 +150,12 @@ export const App: React.FC = () => {
   const scoreReport = engine.getScoreReport();
 
   const totalBurnedM2 = Object.values(truth.rooms).reduce((s, r) => s + r.burnedAreaM2, 0);
-  const burnedPct = (totalBurnedM2 / currentLevel.building.totalAreaM2) * 100;
+  const burnedPct = (totalBurnedM2 / activeMissionLevel.building.totalAreaM2) * 100;
   const totalWaterL = Object.values(truth.rooms).reduce((s, r) => s + r.standingWaterL, 0);
   const pendingRadioCount = truth.radioQueue.filter((m) => !m.delivered).length;
   const rescuedCount = Object.values(truth.victims).filter((v) => v.status === 'rescued').length;
   const totalVictims = Object.values(truth.victims).length;
+  const rankSpec = getRankSpec(campaign.commanderRankLevel);
 
   const handleToggleCrew = (crewId: string) => {
     setSelectedCrewIds((prev) =>
@@ -161,6 +206,8 @@ export const App: React.FC = () => {
         finishedAtS: preTime,
         report: preReport,
       });
+      missionSettledRef.current = false;
+      setSettlementSummary(null);
       setLastError(null);
       setShowScoreModal(false);
       setShowBriefing(false);
@@ -169,10 +216,19 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleConfirmDispatch = () => {
+  const handleConfirmDispatch = (selectedVehicles: VehicleTypeId[]) => {
     audioRef.current.unlock();
     audioRef.current.playRadioSquelch('warning');
+    const prepared = prepareMissionLevel(baseLevel, campaign, selectedVehicles);
+    setDispatchedVehicles(selectedVehicles);
+    setActiveMissionLevel(prepared.level);
+    engineRef.current = new SimulationEngine(prepared.level, 20261122);
+    missionSettledRef.current = false;
+    setSettlementSummary(null);
+    setSelectedRoomId(prepared.level.rooms.find((r) => r.fireSource)?.id ?? prepared.level.rooms[0].id);
+    setSelectedCrewIds(prepared.level.dispatch.availableCrew.slice(0, 2).map((c) => c.id));
     setShowBriefing(false);
+    setShowStationModal(false);
     setSpeed(1);
     forceRefresh();
   };
@@ -181,8 +237,12 @@ export const App: React.FC = () => {
     const lvl = LEVELS[idx];
     if (!lvl) return;
     setActiveLevelIdx(idx);
+    setActiveMissionLevel(lvl);
     engineRef.current = new SimulationEngine(lvl, 20261122);
+    missionSettledRef.current = false;
+    setSettlementSummary(null);
     setSpeed(0);
+    setShowStationModal(false);
     setShowBriefing(true);
     setPreviousRoute(null);
     setLastError(null);
@@ -193,21 +253,40 @@ export const App: React.FC = () => {
   };
 
   const handleRestart = () => {
-    engineRef.current = new SimulationEngine(currentLevel, 20261122);
+    setActiveMissionLevel(baseLevel);
+    engineRef.current = new SimulationEngine(baseLevel, 20261122);
+    missionSettledRef.current = false;
+    setSettlementSummary(null);
     setSpeed(0);
     setShowBriefing(true);
     setPreviousRoute(null);
     setLastError(null);
     setShowScoreModal(false);
-    setSelectedRoomId(currentLevel.rooms.find((r) => r.fireSource)?.id ?? currentLevel.rooms[0].id);
-    setSelectedCrewIds(currentLevel.dispatch.availableCrew.slice(0, 2).map((c) => c.id));
+    setSelectedRoomId(baseLevel.rooms.find((r) => r.fireSource)?.id ?? baseLevel.rooms[0].id);
+    setSelectedCrewIds(baseLevel.dispatch.availableCrew.slice(0, 2).map((c) => c.id));
     forceRefresh();
   };
 
   const handleEarlyWithdraw = () => {
     engine.withdrawAndFinish();
+    settleMissionOnce(engine);
     setShowScoreModal(true);
     forceRefresh();
+  };
+
+  const handleToggleStationRest = (crewId: string) => {
+    setCampaign((prev) => {
+      const next = toggleCrewRest(prev, crewId);
+      saveCampaignState(next);
+      return next;
+    });
+  };
+
+  const handleResetCampaign = () => {
+    const fresh = resetCampaignStorage();
+    setCampaign(fresh);
+    setDispatchedVehicles(['water_tender']);
+    setSettlementSummary(null);
   };
 
   return (
@@ -217,7 +296,7 @@ export const App: React.FC = () => {
         <div className="brand-block">
           <span className="brand-title">逆火而行 / COUNTERBURN</span>
           <span className="brand-sub">
-            第 {currentLevel.index} 关「{currentLevel.name}」
+            第 {activeMissionLevel.index} 关「{activeMissionLevel.name}」
           </span>
           <div style={{ display: 'inline-flex', gap: 4, marginLeft: 4 }}>
             {LEVELS.map((lvl, idx) => (
@@ -230,6 +309,18 @@ export const App: React.FC = () => {
                 第{lvl.index}关 {lvl.name}
               </button>
             ))}
+            <button
+              className="amber-btn"
+              style={{ padding: '2px 7px', fontSize: 11 }}
+              onClick={() => {
+                setSpeed(0);
+                setShowStationModal(true);
+              }}
+              title="查看消防站值班备勤、衔级权限与纪念墙"
+            >
+              🚒 消防站 · {rankSpec.title}
+              {campaign.memorialWall.length > 0 ? ` (✝${campaign.memorialWall.length})` : ''}
+            </button>
           </div>
         </div>
 
@@ -244,9 +335,9 @@ export const App: React.FC = () => {
               {burnedPct.toFixed(1)}% ({totalBurnedM2.toFixed(1)}m²)
             </span>
           </div>
-          <div className={`metric-pill ${totalWaterL > currentLevel.benchmarks.waterRunoffLimitL ? 'warn' : ''}`}>
+          <div className={`metric-pill ${totalWaterL > activeMissionLevel.benchmarks.waterRunoffLimitL ? 'warn' : ''}`}>
             <span className="metric-label">
-              积水体积 (S≤{currentLevel.benchmarks.waterRunoffLimitL}L)
+              积水体积 (S≤{activeMissionLevel.benchmarks.waterRunoffLimitL}L)
             </span>
             <span className="metric-value">{totalWaterL.toFixed(0)} L</span>
           </div>
@@ -319,7 +410,7 @@ export const App: React.FC = () => {
 
             <div className="viewport-split">
               <CrossSectionView
-                level={currentLevel}
+                level={activeMissionLevel}
                 truth={truth}
                 perceived={perceived}
                 viewMode={viewMode}
@@ -327,7 +418,7 @@ export const App: React.FC = () => {
                 onSelectRoom={setSelectedRoomId}
               />
               <FloorPlanMiniMap
-                level={currentLevel}
+                level={activeMissionLevel}
                 truth={truth}
                 perceived={perceived}
                 viewMode={viewMode}
@@ -347,7 +438,7 @@ export const App: React.FC = () => {
                 <span className="dot" style={{ background: '#38bdf8' }} /> 地面青色 = 积水深度（影响水渍评分）
               </span>
               <span className="legend-item">
-                {currentLevel.building.hasUpperFloor
+                {activeMissionLevel.building.hasUpperFloor
                   ? '提示：先开启 6F 楼顶排烟天窗压制烟囱效应，并警惕 2F 预制楼板结构坍塌预警！'
                   : '提示：先「外围热成像」破除厨房误报，再决定是否先破南窗喷雾控烟或双人强破防盗门！'}
               </span>
@@ -355,14 +446,19 @@ export const App: React.FC = () => {
           </div>
 
           <ReplayTimeline
-            level={currentLevel}
+            level={activeMissionLevel}
             frames={truth.replayFrames}
             decisions={truth.decisionLog}
             checkpoints={engine.getAvailableCheckpointTimes()}
             scoreReport={scoreReport}
             previousRoute={previousRoute}
+            settlementSummary={settlementSummary}
             showScoreOverlay={showScoreModal}
             onBranchFrom={handleBranchFrom}
+            onOpenStation={() => {
+              setShowScoreModal(false);
+              setShowStationModal(true);
+            }}
             onCloseScore={() => setShowScoreModal(false)}
             onRestart={handleRestart}
           />
@@ -382,13 +478,36 @@ export const App: React.FC = () => {
         </aside>
       </main>
 
-      {/* Stage 2: 90s Simplified Dispatch Briefing & Confirmation */}
-      {showBriefing && (
-        <DispatchBriefingModal level={currentLevel} onConfirmDispatch={handleConfirmDispatch} />
+      {/* Stage 1: Fire Station Duty, Rank & Memorial Wall */}
+      {showStationModal && (
+        <StationDutyModal
+          campaign={campaign}
+          levels={LEVELS}
+          activeLevelIdx={activeLevelIdx}
+          onToggleRest={handleToggleStationRest}
+          onSelectLevelAndDispatch={handleSelectLevel}
+          onResetCampaign={handleResetCampaign}
+          onClose={() => setShowStationModal(false)}
+        />
+      )}
+
+      {/* Stage 2: 90s Simplified Dispatch Briefing & Multi-Vehicle Composition */}
+      {!showStationModal && showBriefing && (
+        <DispatchBriefingModal
+          level={baseLevel}
+          campaign={campaign}
+          initialVehicles={
+            baseLevel.building.hasUpperFloor && campaign.commanderRankLevel >= 2
+              ? ['water_tender', 'smoke_vent_truck']
+              : ['water_tender']
+          }
+          onOpenStation={() => setShowStationModal(true)}
+          onConfirmDispatch={handleConfirmDispatch}
+        />
       )}
 
       {/* 0.3x Slow-Motion Critical Takeover Window */}
-      {!showBriefing && truth.activeTakeover && (
+      {!showStationModal && !showBriefing && truth.activeTakeover && (
         <TakeoverModal event={truth.activeTakeover} onResolve={handleResolveTakeover} />
       )}
     </div>

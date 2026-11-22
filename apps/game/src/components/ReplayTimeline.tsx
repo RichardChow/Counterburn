@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type {
+  CampaignSettlementSummary,
   DecisionLogEntry,
   LevelConfig,
   ReplayKeyframe,
@@ -19,8 +20,10 @@ interface ReplayTimelineProps {
   checkpoints: number[];
   scoreReport: ScoreReport;
   previousRoute: RouteScoreSnapshot | null;
+  settlementSummary: CampaignSettlementSummary | null;
   showScoreOverlay: boolean;
   onBranchFrom: (timeS: number) => void;
+  onOpenStation: () => void;
   onCloseScore: () => void;
   onRestart: () => void;
 }
@@ -42,8 +45,10 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
   checkpoints,
   scoreReport,
   previousRoute,
+  settlementSummary,
   showScoreOverlay,
   onBranchFrom,
+  onOpenStation,
   onCloseScore,
   onRestart,
 }) => {
@@ -413,6 +418,35 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
               综合加权得分：<strong>{scoreReport.totalScore}</strong> · 积水：{scoreReport.metrics.totalWaterRunoffL} L（S级线 {level.benchmarks.waterRunoffLimitL} L）· 过火：{scoreReport.metrics.totalBurnedAreaM2} m²（S级线 {level.benchmarks.burnedAreaLimitM2} m²）· 复燃：{scoreReport.metrics.totalReignitions} 次
             </div>
 
+            {/* Campaign Settlement Summary (Rank Promotion / Memorial Wall / Dispatch Audit) */}
+            {settlementSummary && (
+              <div className="briefing-card" style={{ borderColor: settlementSummary.fallenNames.length > 0 ? '#ef4444' : '#38bdf8' }}>
+                <div style={{ fontWeight: 700, fontSize: 12, color: '#7dd3fc', marginBottom: 4 }}>
+                  战役归建归档结果（已持久化至消防站档案）
+                </div>
+                {settlementSummary.promotedToRank && (
+                  <div style={{ color: '#fde68a', fontSize: 12, fontWeight: 700 }}>
+                    ★ 衔级晋升：{settlementSummary.promotedToRank.insignia} {settlementSummary.promotedToRank.title}（已解锁 {settlementSummary.promotedToRank.maxVehicles} 车 / {settlementSummary.promotedToRank.maxCrew} 人编成权限！）
+                  </div>
+                )}
+                {settlementSummary.fallenNames.length > 0 && (
+                  <div style={{ color: '#fecaca', fontSize: 12, marginTop: 3 }}>
+                    ✝ 永久减员：{settlementSummary.fallenNames.join('、')} 已刻入消防站纪念墙；补缺新兵 {settlementSummary.replacementsAdded.join('、')} 已报到入队。
+                  </div>
+                )}
+                {settlementSummary.injuredNames.length > 0 && (
+                  <div style={{ color: '#fde68a', fontSize: 11.5, marginTop: 2 }}>
+                    轻伤归建：{settlementSummary.injuredNames.join('、')}，建议在消防站安排轮休恢复。
+                  </div>
+                )}
+                {settlementSummary.dispatchAuditNote && (
+                  <div style={{ color: '#cbd5e1', fontSize: 11, marginTop: 2 }}>
+                    {settlementSummary.dispatchAuditNote}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* What-If Old vs New Route Four-Dimension Comparison */}
             {renderRouteComparison()}
 
@@ -445,9 +479,10 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={onOpenStation}>返回消防站 / 纪念墙</button>
               <button onClick={onCloseScore}>返回查看复盘图</button>
               <button className="amber-btn" onClick={onRestart}>
-                重新开始本关
+                重新编成出动
               </button>
             </div>
           </div>

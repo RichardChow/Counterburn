@@ -1,21 +1,15 @@
 # Active Context — Counterburn（逆火而行）
 
 ## 当前焦点
-- **M3-A（第 4 关「六层老住宅」+ 垂直烟囱效应 + 结构坍塌 30–60s 预警 + 多层 2.5D/编辑器通用化）已完成并推送至 `origin/main`**：
-  1. **`packages/sim-core` 多层与五场全开通用化**：
-     - 新增 `floorIndex`、`isStairwell`、`structuralEnduranceS` 与 `'stairwell' | 'roof_vent'` 开口类型；
-     - `SmokeField` 实现**楼梯间烟囱效应**（按 ΔT × 楼层高度以 **6–8 倍水平速率**垂直输运热烟，开放顶层 `roof_vent` 天窗可强力抽排高层积热与降烟层）；
-     - `StructureField` 激活并联动 **0.3x `structural_warning` 接管窗口**（承重余量跌破 36% 强制提前 **30–60 秒**发出无线电与 0.3x 慢镜预警，支持撤离 / 高仰角喷雾冷却保结构 / 硬扛）；
-     - 彻底移除 `commandSystem` / `fogOfWar` / `takeover` / `scoring` / `simulationRunner` 中的第 3 关硬编码，新增户内反锁防盗门破拆拦截。
-  2. **第 4 关数据 `data/levels/level04_apartment.json`（「六层老住宅」，6F / 12 房 / 182.0 m²）**：
-     - 2F 201 户真实起火（预制楼板高热坍塌风险）、中心 1F–6F 敞开楼梯井 + 6F 顶层排烟天窗、4F 402 误报、601 反锁防盗门老人 + 602 母子 + 301 床下隐藏儿童，2 车 6 人双进攻面。
-  3. **零新增操作界面的多层 2.5D 与编辑器升级**：
-     - `CinematicSectionRenderer`（Three.js WebGL2）支持真 6 层楼板、楼梯井斜梯剪影、逐层 1.5m 蓝虚线、结构预警顶板红闪条与动态全景/聚焦取景；
-     - `FloorPlanMiniMap` 与 `apps/editor` 自动适配单层平面图（第 3 关）与多层立面拓扑图（第 4 关）；`CommandPanel` 保持原 11 张指令卡，上下文动态绑定破拆门与顶层天窗排烟。
-  4. **验证全绿**：**23/23 单测通过**（`sim-core` 15 项 + `game` 8 项），全仓 `typecheck` & `build` 全绿，真实无头 Chrome CDP 截图实查第 4 关 6 层 2.5D 画面与 WebGL2 渲染正常。
+- **M3（M3-A + M3-B 全套系统扩展里程碑）已完成并推送至 `origin/main`**：
+  1. **M3-A（多层仿真与第 4 关）**：`sim-core` 垂直烟囱效应（6–8 倍）+ 楼顶天窗强排烟 + `StructureField` 30–60s 坍塌预警与 `0.3x structural_warning` 接管 + 第 4 关 `level04_apartment.json`（6F/12 房/182m²）+ Three.js 2.5D 多层剖面与火场编辑器多层支持，严守「任务内零新增操作界面」红线。
+  2. **M3-B（消防站备勤 + 多车编成 + 永久纪念墙 + 架空衔级）**：
+     - `packages/sim-core/src/campaign/campaign.ts`：纯函数战役与车辆编成引擎（架空三级指挥衔级：1 车 4 人 → 2 车 6 人 → 3 车 8 人，零数值膨胀；4 型车辆真实战术效应：水罐车 / 排烟车 +35% 排烟与 -30% 开窗耗时 / 抢险车 -25% 破拆防盗门 / 举高车；辖区并发警情质询；牺牲队员永久刻入纪念墙并由低经验新兵补缺）；
+     - `apps/game` 落地阶段一 `StationDutyModal`（班组疲劳/轻伤/轮休、当班语录、纪念墙、近期战评归档）、阶段二 `DispatchBriefingModal` 90 秒多车编成交互与 `localStorage` 持久化存档。
+  3. **全套验证全绿**：**25/25 单测通过**（`sim-core` 16 项 + `game` 9 项），全仓 `typecheck` & `build` 全绿，无头 Chrome CDP 实机验证消防站备勤、90 秒多车编成与 6 层 2.5D WebGL2 渲染零报错。
 
-## 下一步（等待用户验收 M3-A 后启动 M3-B）
-- 启动 **M3-B（消防站值班备勤 + 90 秒多车编成 + 永久减员纪念墙 + 架空衔级成长与本地存档）**：打通第 3 关晋升解锁第 4 关 2 车编成（水罐车 + 排烟/抢险车取舍），并落跨关永久减员与新人补缺机制。
+## 下一步（等待用户验收 M3 后进入 M4 或扩展更多关卡）
+- 可视需求进入 **M4（1–9 关内容量产：第 1/2 关户外教学、第 5–9 关高层/地库/危化 BLEVE/客机/综合体分权指挥 + Tauri/Electron 桌面端打包与 Steam/WeGame 准备）**，或切回 `richardpc`（GTX 1650 4GB）执行 M2+M3 实机帧率验收。
 
 ## 阻塞点
 - 无。

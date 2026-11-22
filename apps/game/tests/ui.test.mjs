@@ -29,22 +29,28 @@ test.after(async () => {
   }
 });
 
-test('DispatchBriefingModal renders 90s dispatch slip, false report warning, and crew roster', async () => {
+test('DispatchBriefingModal renders 90s dispatch slip, false report warning, multi-vehicle panel, and crew roster', async () => {
+  const { createInitialCampaignState } = await viteServer.ssrLoadModule('@counterburn/sim-core');
   const { DispatchBriefingModal } = await viteServer.ssrLoadModule('/src/components/DispatchBriefingModal.tsx');
+  const campaign = createInitialCampaignState();
   const html = renderToStaticMarkup(
     React.createElement(DispatchBriefingModal, {
       level: level03,
+      campaign,
+      initialVehicles: ['water_tender'],
+      onOpenStation: () => {},
       onConfirmDispatch: () => {},
     })
   );
 
-  assert.match(html, /接警出动确认单/);
+  assert.match(html, /接警出动与车辆编成/);
   assert.match(html, /01:30/);
   assert.match(html, /厨房着火/);
   assert.match(html, /可能存在误报/);
+  assert.match(html, /1号 水罐消防车/);
   assert.match(html, /陈锋/);
   assert.match(html, /周明/);
-  assert.match(html, /确认出动/);
+  assert.match(html, /确认编成出动/);
 });
 
 test('FloorPlanMiniMap renders all 6 rooms with topology and commander fog-of-war', async () => {
@@ -107,8 +113,10 @@ test('ReplayTimeline renders What-If old vs new route four-dimension comparison 
         finishedAtS: 25,
         report: oldReport,
       },
+      settlementSummary: null,
       showScoreOverlay: true,
       onBranchFrom: () => {},
+      onOpenStation: () => {},
       onCloseScore: () => {},
       onRestart: () => {},
     })
@@ -256,4 +264,39 @@ test('M3-A Multi-story Level 4 renders 6-floor elevation minimap and contextual 
   );
   assert.match(cmdHtml, /开启：6F 楼顶排烟天窗/);
   assert.match(cmdHtml, /破拆：1F 单元防盗门/);
+});
+
+test('M3-B StationDutyModal renders fictional rank authority, duty roster, and permanent Memorial Wall', async () => {
+  const { createInitialCampaignState } = await viteServer.ssrLoadModule('@counterburn/sim-core');
+  const { StationDutyModal } = await viteServer.ssrLoadModule('/src/components/StationDutyModal.tsx');
+
+  const campaign = createInitialCampaignState();
+  campaign.memorialWall.push({
+    id: 'mem_test',
+    name: '陈锋',
+    role: '班长 / 水枪手',
+    levelId: 'level04_apartment',
+    levelName: '六层老住宅',
+    timeOfLossS: 240,
+    cause: '201 户预制楼板坍塌',
+    recordedAtIso: '2026-11-22T00:00:00.000Z',
+  });
+
+  const html = renderToStaticMarkup(
+    React.createElement(StationDutyModal, {
+      campaign,
+      levels: [level03],
+      activeLevelIdx: 0,
+      onToggleRest: () => {},
+      onSelectLevelAndDispatch: () => {},
+      onResetCampaign: () => {},
+      onClose: () => {},
+    })
+  );
+
+  assert.match(html, /消防站值班备勤/);
+  assert.match(html, /一级现场指挥员/);
+  assert.match(html, /消防站纪念墙/);
+  assert.match(html, /牺牲于「六层老住宅」/);
+  assert.match(html, /晋升仅扩编指挥权限，零数值膨胀/);
 });

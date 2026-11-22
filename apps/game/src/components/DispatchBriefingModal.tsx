@@ -1,18 +1,43 @@
-import React, { useEffect, useState } from 'react';
-import type { LevelConfig } from '@counterburn/sim-core';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  VEHICLE_CATALOG,
+  getRankSpec,
+  prepareMissionLevel,
+  type CampaignState,
+  type LevelConfig,
+  type VehicleTypeId,
+} from '@counterburn/sim-core';
 
 interface DispatchBriefingModalProps {
   level: LevelConfig;
-  onConfirmDispatch: () => void;
+  campaign: CampaignState;
+  initialVehicles: VehicleTypeId[];
+  onOpenStation: () => void;
+  onConfirmDispatch: (selectedVehicles: VehicleTypeId[]) => void;
 }
 
 const DISPATCH_LIMIT_S = 90;
 
 export const DispatchBriefingModal: React.FC<DispatchBriefingModalProps> = ({
   level,
+  campaign,
+  initialVehicles,
+  onOpenStation,
   onConfirmDispatch,
 }) => {
   const [remainingS, setRemainingS] = useState<number>(DISPATCH_LIMIT_S);
+  const rank = getRankSpec(campaign.commanderRankLevel);
+  const [selectedVehicles, setSelectedVehicles] = useState<VehicleTypeId[]>(() => {
+    const valid = initialVehicles
+      .filter((vid) => {
+        const spec = VEHICLE_CATALOG.find((v) => v.id === vid);
+        return spec && spec.requiredRankLevel <= rank.level;
+      })
+      .slice(0, rank.maxVehicles);
+    return valid.includes('water_tender')
+      ? valid
+      : (['water_tender', ...valid] as VehicleTypeId[]).slice(0, rank.maxVehicles);
+  });
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -27,22 +52,41 @@ export const DispatchBriefingModal: React.FC<DispatchBriefingModalProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
+  const preview = useMemo(
+    () => prepareMissionLevel(level, campaign, selectedVehicles),
+    [level, campaign, selectedVehicles]
+  );
+
+  const toggleVehicle = (vid: VehicleTypeId) => {
+    if (vid === 'water_tender') return; // Primary water tender is always required
+    setSelectedVehicles((prev) => {
+      if (prev.includes(vid)) {
+        return prev.filter((id) => id !== vid);
+      }
+      if (prev.length >= rank.maxVehicles) {
+        // Swap the last optional vehicle cleanly if at maxVehicles
+        return [...prev.slice(0, rank.maxVehicles - 1), vid];
+      }
+      return [...prev, vid];
+    });
+  };
+
   const pct = Math.max(0, Math.min(100, (remainingS / DISPATCH_LIMIT_S) * 100));
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-box" style={{ maxWidth: 680 }}>
+      <div className="modal-box" style={{ maxWidth: 740, maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <div>
             <div style={{ fontSize: 11, color: '#f59e0b', fontWeight: 700, letterSpacing: 1 }}>
-              119 指挥中心 · 接警出动确认单（阶段二）
+              119 指挥中心 · 接警出动与车辆编成（阶段二）
             </div>
             <div style={{ fontSize: 19, fontWeight: 800, color: '#fff', marginTop: 2 }}>
               第 {level.index} 关「{level.name}」— {level.subtitle}
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 10, color: '#94a3b8' }}>出动窗口倒计时</div>
+            <div style={{ fontSize: 10, color: '#94a3b8' }}>90 秒编成出动倒计时</div>
             <div
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -84,51 +128,88 @@ export const DispatchBriefingModal: React.FC<DispatchBriefingModalProps> = ({
           </p>
         </div>
 
-        {/* Apparatus & Crew Roster */}
+        {/* Multi-Vehicle Apparatus Selection (driven by Fictional Commander Rank authority) */}
         <div className="briefing-card">
-          <div style={{ fontWeight: 700, color: '#7dd3fc', marginBottom: 6 }}>
-            已编成出动力量：
-            {level.dispatch.availableCrew.length > 4
-              ? `1 号水罐车 + 2 号抢险排烟车（2 车 ${level.dispatch.availableCrew.length} 人 · 双进攻面协同 · 热成像仪 ×1）`
-              : `1 号水罐消防车（1 车 ${level.dispatch.availableCrew.length} 人 · 双干线供水 · 热成像仪 ×1）`}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontWeight: 700, color: '#7dd3fc' }}>
+              车辆编成调派（当前衔级「{rank.title}」上限：{selectedVehicles.length} / {rank.maxVehicles} 车）
+            </span>
+            <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={onOpenStation}>
+              查看消防站备勤 / 纪念墙
+            </button>
+          </div>
+          <div className="vehicle-grid">
+            {VEHICLE_CATALOG.map((v) => {
+              const unlocked = v.requiredRankLevel <= rank.level;
+              const selected = selectedVehicles.includes(v.id);
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  disabled={!unlocked}
+                  className={`vehicle-card ${selected ? 'selected' : ''}`}
+                  onClick={() => toggleVehicle(v.id)}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontWeight: 700 }}>
+                    <span>
+                      {selected ? '✓ ' : ''}
+                      {v.name}
+                    </span>
+                    <span style={{ fontSize: 10, color: unlocked ? '#7dd3fc' : '#64748b' }}>
+                      {unlocked ? `载员 ${v.crewSlots} 人` : `需 ${v.requiredRankLevel} 级衔级`}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#cbd5e1', marginTop: 2 }}>{v.tacticalEffectSummary}</div>
+                  <div style={{ fontSize: 10, color: '#8fa3b8' }}>局限：{v.limitation}</div>
+                </button>
+              );
+            })}
+          </div>
+          {preview.auditNote && (
+            <div className="error-banner" style={{ marginTop: 7, background: 'rgba(245, 158, 11, 0.14)', borderColor: '#f59e0b', color: '#fde68a' }}>
+              {preview.auditNote}
+            </div>
+          )}
+        </div>
+
+        {/* Actual Dispatched Crew Roster from Station */}
+        <div className="briefing-card">
+          <div style={{ fontWeight: 700, color: '#e2e8f0', marginBottom: 6, fontSize: 12 }}>
+            本次随车出动人员（共 {preview.level.dispatch.availableCrew.length} 人 · 继承消防站真实体能/经验档案）：
           </div>
           <div className="crew-grid">
-            {level.dispatch.availableCrew.map((c) => (
+            {preview.level.dispatch.availableCrew.map((c) => (
               <div
                 key={c.id}
                 style={{
                   background: '#0c131c',
                   border: '1px solid #243345',
                   borderRadius: 5,
-                  padding: '6px 8px',
+                  padding: '5px 8px',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
                   <span>{c.name}</span>
                   <span style={{ fontSize: 10, color: '#38bdf8', fontFamily: 'var(--font-mono)' }}>
-                    空呼 {c.scbaCapacityS}s
+                    空呼 {c.scbaCapacityS}s · 经验{Math.round(c.experience * 100)}%
                   </span>
                 </div>
-                <div style={{ fontSize: 11, color: '#94a3b8' }}>{c.role}</div>
+                <div style={{ fontSize: 10.5, color: '#94a3b8' }}>{c.role}</div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Commander Rules Reminder */}
-        <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <div>• <strong>安全红线</strong>：内攻指令强制 ≥2 人协同；空呼余量 ≤25% 自动触发安全撤离。</div>
-          <div>• <strong>无线电延迟</strong>：室内班组汇报存在 {level.dispatch.radioDelayMinS}–{level.dispatch.radioDelayMaxS} 秒真实延迟，需善用外围热成像与知情人交叉验证。</div>
-          <div>• <strong>S 级基准</strong>：全员救出 ≤{level.benchmarks.rescueParTimeS}s · 积水 ≤{level.benchmarks.waterRunoffLimitL}L · 过火 ≤{level.benchmarks.burnedAreaLimitM2}m² · 零复燃。</div>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
+          <span style={{ fontSize: 11, color: '#94a3b8' }}>
+            S 级线：搜救 ≤{level.benchmarks.rescueParTimeS}s · 积水 ≤{level.benchmarks.waterRunoffLimitL}L · 过火 ≤{level.benchmarks.burnedAreaLimitM2}m²
+          </span>
           <button
             className="amber-btn"
             style={{ padding: '8px 18px', fontSize: 13, fontWeight: 700 }}
-            onClick={onConfirmDispatch}
+            onClick={() => onConfirmDispatch(selectedVehicles)}
           >
-            确认出动 · 接管现场指挥 (T+00:00)
+            确认编成出动 · 接管现场指挥 (T+00:00)
           </button>
         </div>
       </div>

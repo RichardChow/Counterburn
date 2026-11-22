@@ -5,6 +5,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   SimulationEngine,
+  applyMissionResultToCampaign,
+  createInitialCampaignState,
+  getRankSpec,
+  prepareMissionLevel,
   runTacticalSimulation,
 } from '../dist/index.js';
 import type { LevelConfig } from '../dist/types.js';
@@ -464,4 +468,66 @@ test('Level 4 locked interior security door blocks search until breached, and sc
     optRun.scoreReport.rank === 'S' || optRun.scoreReport.rank === 'A',
     `Level 4 optimal strategy should earn A/S (got ${optRun.scoreReport.rank}, score=${optRun.scoreReport.totalScore}, water=${optRun.scoreReport.metrics.totalWaterRunoffL}L)`
   );
+});
+
+test('M3-B Campaign: victory promotes fictional commander rank to unlock 2-vehicle dispatch (smoke_vent / rescue) and fallen firefighter is permanently carved onto Memorial Wall', () => {
+  const c0 = createInitialCampaignState();
+  assert.equal(c0.commanderRankLevel, 1);
+  assert.equal(getRankSpec(c0.commanderRankLevel).maxVehicles, 1);
+
+  // 1. Victory on Level 3 promotes Rank 1 -> Rank 2 (unlocks 2 vehicles / 6 crew)
+  const winEngine = new SimulationEngine(level03, 42);
+  const winTruth = winEngine.getTruthState();
+  winTruth.outcome = 'victory';
+  winTruth.allRescuedAtS = 220;
+  winTruth.firstWaterAtS = 30;
+  winTruth.fireExtinguishedAtS = 240;
+  const winReport = winEngine.getScoreReport();
+
+  const { nextState: c1, summary: s1 } = applyMissionResultToCampaign(
+    c0,
+    level03,
+    winTruth,
+    winReport,
+    ['water_tender']
+  );
+  assert.equal(c1.commanderRankLevel, 2);
+  assert.equal(s1.promotedToRank?.level, 2);
+  assert.equal(getRankSpec(c1.commanderRankLevel).maxVehicles, 2);
+
+  // 2. Preparing Level 4 with water_tender + smoke_vent_truck + rescue_truck applies real apparatus effects
+  const prepVent = prepareMissionLevel(level04, c1, ['water_tender', 'smoke_vent_truck']);
+  const baseRoof = level04.openings.find((o) => o.id === 'roof_skylight_vent')!;
+  const buffedRoof = prepVent.level.openings.find((o) => o.id === 'roof_skylight_vent')!;
+  assert.equal(prepVent.level.dispatch.availableCrew.length, 6);
+  assert.ok(buffedRoof.areaM2 > baseRoof.areaM2, 'smoke_vent_truck should boost roof vent area +35%');
+  assert.ok(buffedRoof.breachDurationS < baseRoof.breachDurationS, 'smoke_vent_truck should cut vent duration');
+
+  const prepRescue = prepareMissionLevel(level04, c1, ['water_tender', 'rescue_truck']);
+  const baseDoor = level04.openings.find((o) => o.id === 'unit_entry_door')!;
+  const buffedDoor = prepRescue.level.openings.find((o) => o.id === 'unit_entry_door')!;
+  assert.ok(buffedDoor.breachDurationS < baseDoor.breachDurationS, 'rescue_truck should cut breach duration -25%');
+
+  // 3. Firefighter sacrifice permanently removes veteran from roster, carves name on Memorial Wall, and adds lower-skill rookie
+  const lossEngine = new SimulationEngine(prepVent.level, 99);
+  const lossTruth = lossEngine.getTruthState();
+  lossTruth.crew['ff_1'].status = 'down';
+  lossTruth.outcome = 'failed';
+  lossTruth.failureReason = '201 户预制楼板坍塌导致班长陈锋牺牲';
+  const lossReport = lossEngine.getScoreReport();
+
+  const { nextState: c2, summary: s2 } = applyMissionResultToCampaign(
+    c1,
+    prepVent.level,
+    lossTruth,
+    lossReport,
+    ['water_tender', 'smoke_vent_truck']
+  );
+  assert.deepEqual(s2.fallenNames, ['陈锋']);
+  assert.equal(c2.memorialWall.length, 1);
+  assert.equal(c2.memorialWall[0].name, '陈锋');
+  assert.equal(c2.roster.some((m) => m.name === '陈锋'), false, 'Fallen veteran must be permanently removed');
+  const rookie = c2.roster.find((m) => m.isRookieReplacement);
+  assert.ok(rookie, 'Lower-experience rookie replacement should fill empty slot');
+  assert.ok(rookie.experience < 0.75, `Rookie experience (${rookie.experience}) should be lower than veteran`);
 });
