@@ -37,13 +37,13 @@ export const ABORT_WITHDRAW_PENALTY_S = 10;
 export const NOZZLE_SPECS = {
   direct: {
     flowLPerS: 6.5,
-    evapEfficiency: 0.42, // Much becomes runoff → high water damage penalty
-    fireSuppressKwPerL: 245, // Strong direct attack on fire seat
-    smokeCoolKwPerL: 85, // Weak upper-layer smoke cooling
+    evapEfficiency: 0.34, // Heavy runoff in upper smoke -> strong water damage penalty
+    fireSuppressKwPerL: 190, // Strong direct attack on fire seat
+    smokeCoolKwPerL: 75, // Weak upper-layer smoke cooling
   },
   fog: {
     flowLPerS: 3.2,
-    evapEfficiency: 0.82, // High evaporation in hot smoke layer → low runoff
+    evapEfficiency: 0.82, // High evaporation in hot smoke layer -> low runoff
     fireSuppressKwPerL: 115, // Moderate fire seat suppression
     smokeCoolKwPerL: 270, // Very strong upper-layer cooling (prevents flashover!)
   },

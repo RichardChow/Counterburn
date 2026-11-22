@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const gameRoot = path.resolve(__dirname, '..');
+const level03Path = path.resolve(gameRoot, '../../data/levels/level03_house.json');
+const level03 = JSON.parse(fs.readFileSync(level03Path, 'utf-8'));
+
+let viteServer;
+
+test.before(async () => {
+  viteServer = await createServer({
+    root: gameRoot,
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+    logLevel: 'error',
+  });
+});
+
+test.after(async () => {
+  if (viteServer) {
+    await viteServer.close();
+  }
+});
+
+test('DispatchBriefingModal renders 90s dispatch slip, false report warning, and crew roster', async () => {
+  const { DispatchBriefingModal } = await viteServer.ssrLoadModule('/src/components/DispatchBriefingModal.tsx');
+  const html = renderToStaticMarkup(
+    React.createElement(DispatchBriefingModal, {
+      level: level03,
+      onConfirmDispatch: () => {},
+    })
+  );
+
+  assert.match(html, /接警出动确认单/);
+  assert.match(html, /01:30/);
+  assert.match(html, /厨房着火/);
+  assert.match(html, /可能存在误报/);
+  assert.match(html, /陈锋/);
+  assert.match(html, /周明/);
+  assert.match(html, /确认出动/);
+});
+
+test('FloorPlanMiniMap renders all 6 rooms with topology and commander fog-of-war', async () => {
+  const { SimulationEngine } = await viteServer.ssrLoadModule('@counterburn/sim-core');
+  const { FloorPlanMiniMap } = await viteServer.ssrLoadModule('/src/components/FloorPlanMiniMap.tsx');
+
+  const engine = new SimulationEngine(level03, 20261122);
+  const commanderHtml = renderToStaticMarkup(
+    React.createElement(FloorPlanMiniMap, {
+      level: level03,
+      truth: engine.getTruthState(),
+      perceived: engine.getPerceivedState(),
+      viewMode: 'commander',
+      selectedRoomId: 'living_room',
+      onSelectRoom: () => {},
+    })
+  );
+
+  for (const room of level03.rooms) {
+    assert.match(commanderHtml, new RegExp(room.name), `MiniMap should show room ${room.name}`);
+  }
+  assert.match(commanderHtml, /误报待查/);
+  assert.match(commanderHtml, /外窗冒烟/);
+  assert.match(commanderHtml, /未侦察/);
+  assert.match(commanderHtml, /走廊 → 客厅 → 主卧 \/ 次卧 \/ 厨房/);
+
+  const truthHtml = renderToStaticMarkup(
+    React.createElement(FloorPlanMiniMap, {
+      level: level03,
+      truth: engine.getTruthState(),
+      perceived: engine.getPerceivedState(),
+      viewMode: 'truth',
+      selectedRoomId: 'living_room',
+      onSelectRoom: () => {},
+    })
+  );
+  assert.match(truthHtml, /1200kW/);
+});
+
+test('ReplayTimeline renders What-If old vs new route four-dimension comparison table', async () => {
+  const { SimulationEngine } = await viteServer.ssrLoadModule('@counterburn/sim-core');
+  const { ReplayTimeline } = await viteServer.ssrLoadModule('/src/components/ReplayTimeline.tsx');
+
+  const engine = new SimulationEngine(level03, 20261122);
+  engine.advance(25);
+  const oldReport = engine.getScoreReport();
+  engine.branchFromTime(10);
+  engine.advance(10);
+  const newReport = engine.getScoreReport();
+
+  const html = renderToStaticMarkup(
+    React.createElement(ReplayTimeline, {
+      level: level03,
+      frames: engine.getTruthState().replayFrames,
+      decisions: engine.getTruthState().decisionLog,
+      checkpoints: engine.getAvailableCheckpointTimes(),
+      scoreReport: newReport,
+      previousRoute: {
+        branchFromS: 10,
+        finishedAtS: 25,
+        report: oldReport,
+      },
+      showScoreOverlay: true,
+      onBranchFrom: () => {},
+      onCloseScore: () => {},
+      onRestart: () => {},
+    })
+  );
+
+  assert.match(html, /「如果当时」分叉路线对比/);
+  assert.match(html, /分叉点 T\+10s/);
+  assert.match(html, /搜救速度 \(35%\)/);
+  assert.match(html, /灭火速度 \(25%\)/);
+  assert.match(html, /水渍控制 \(20%\)/);
+  assert.match(html, /火灾损失 \(20%\)/);
+});
+
+test('CommandPanel displays single-firefighter interior error banner and active command state', async () => {
+  const { SimulationEngine } = await viteServer.ssrLoadModule('@counterburn/sim-core');
+  const { CommandPanel } = await viteServer.ssrLoadModule('/src/components/CommandPanel.tsx');
+
+  const engine = new SimulationEngine(level03, 20261122);
+  const bad = engine.issueCommand({
+    type: 'search_room',
+    targetRoomId: 'second_bedroom',
+    crewIds: ['ff_1'],
+  });
+  assert.equal(bad.ok, false);
+
+  const html = renderToStaticMarkup(
+    React.createElement(CommandPanel, {
+      truth: engine.getTruthState(),
+      selectedRoomId: 'second_bedroom',
+      selectedCrewIds: ['ff_1'],
+      onToggleCrew: () => {},
+      onIssueCommand: () => {},
+      onAbortCommand: () => {},
+      lastError: bad.error ?? null,
+    })
+  );
+
+  assert.match(html, /严禁单人内攻/);
+  assert.match(html, /房间完整搜索法/);
+});

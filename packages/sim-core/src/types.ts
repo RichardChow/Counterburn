@@ -257,6 +257,26 @@ export interface DecisionLogEntry {
   roomId?: string;
 }
 
+export interface ReplayRoomSnapshot {
+  roomId: string;
+  hrrKw: number;
+  smokeTempC: number;
+  smokeHeightM: number;
+  standingWaterL: number;
+  waterDepthMm: number;
+  burnedAreaM2: number;
+  flashover: boolean;
+  hasFire: boolean;
+}
+
+export interface ReplayVictimSnapshot {
+  victimId: string;
+  name: string;
+  roomId: string;
+  fed: number;
+  status: VictimStatus;
+}
+
 export interface ReplayKeyframe {
   timeS: number;
   totalHrrKw: number;
@@ -266,6 +286,42 @@ export interface ReplayKeyframe {
   totalWaterRunoffL: number;
   flashoverRooms: string[];
   rescuedCount: number;
+  rooms: Record<string, ReplayRoomSnapshot>;
+  victims: Record<string, ReplayVictimSnapshot>;
+}
+
+export type TacticalStrategyId =
+  | 'no_intervention'
+  | 'blind_direct'
+  | 'false_report_kitchen'
+  | 'optimal_fog_search'
+  | 'reckless_vent_only';
+
+export interface TacticalStrategyMeta {
+  id: TacticalStrategyId;
+  name: string;
+  description: string;
+}
+
+export interface SimulationRunSummary {
+  strategy: TacticalStrategyId;
+  strategyName: string;
+  seed: number;
+  finalTimeS: number;
+  outcome: MissionOutcome;
+  failureReason: string | null;
+  flashoverTimeS: number | null;
+  warn30TimeS: number | null;
+  fail40TimeS: number | null;
+  peakHrrKw: number;
+  peakSmokeTempC: number;
+  minSmokeHeightM: number;
+  maxVictimFed: number;
+  scoreReport: ScoreReport;
+  frames: ReplayKeyframe[];
+  decisions: DecisionLogEntry[];
+  finalRooms: Record<string, RoomState>;
+  finalVictims: Record<string, VictimState>;
 }
 
 export type MissionOutcome = 'running' | 'victory' | 'failed';

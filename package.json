@@ -9,9 +9,11 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@counterburn/game",
-    "build": "npm run build --workspace=@counterburn/sim-core && npm run build --workspace=@counterburn/game",
-    "test": "npm run test --workspace=@counterburn/sim-core",
-    "typecheck": "npm run typecheck --workspace=@counterburn/sim-core && npm run typecheck --workspace=@counterburn/game"
+    "dev:editor": "npm run dev --workspace=@counterburn/editor",
+    "build": "npm run build --workspace=@counterburn/sim-core && npm run build --workspace=@counterburn/game && npm run build --workspace=@counterburn/editor",
+    "test": "npm run test --workspace=@counterburn/sim-core && npm run test --workspace=@counterburn/game",
+    "balance:level03": "npm run build --workspace=@counterburn/sim-core && node packages/sim-core/scripts/balance-level03.ts",
+    "typecheck": "npm run typecheck --workspace=@counterburn/sim-core && npm run typecheck --workspace=@counterburn/game && npm run typecheck --workspace=@counterburn/editor"
   },
   "engines": {
     "node": ">=20.0.0"

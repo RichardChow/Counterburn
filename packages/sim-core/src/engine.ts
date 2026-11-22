@@ -322,6 +322,32 @@ export class SimulationEngine {
 
   private recordKeyframe(): void {
     const rooms = Object.values(this.truth.rooms);
+    const roomSnapshots: ReplayKeyframe['rooms'] = {};
+    for (const r of rooms) {
+      roomSnapshots[r.id] = {
+        roomId: r.id,
+        hrrKw: Math.round(r.hrrKw),
+        smokeTempC: Math.round(r.smokeTempC),
+        smokeHeightM: Number(r.smokeHeightM.toFixed(2)),
+        standingWaterL: Number(r.standingWaterL.toFixed(1)),
+        waterDepthMm: Number(r.waterDepthMm.toFixed(1)),
+        burnedAreaM2: Number(r.burnedAreaM2.toFixed(1)),
+        flashover: r.flashover,
+        hasFire: r.hasFire,
+      };
+    }
+
+    const victimSnapshots: ReplayKeyframe['victims'] = {};
+    for (const v of Object.values(this.truth.victims)) {
+      victimSnapshots[v.id] = {
+        victimId: v.id,
+        name: v.name,
+        roomId: v.roomId,
+        fed: Number(v.fed.toFixed(3)),
+        status: v.status,
+      };
+    }
+
     const frame: ReplayKeyframe = {
       timeS: Math.round(this.truth.timeS),
       totalHrrKw: Math.round(rooms.reduce((s, r) => s + r.hrrKw, 0)),
@@ -331,6 +357,8 @@ export class SimulationEngine {
       totalWaterRunoffL: Number(rooms.reduce((s, r) => s + r.standingWaterL, 0).toFixed(1)),
       flashoverRooms: rooms.filter((r) => r.flashover).map((r) => r.id),
       rescuedCount: Object.values(this.truth.victims).filter((v) => v.status === 'rescued').length,
+      rooms: roomSnapshots,
+      victims: victimSnapshots,
     };
     this.truth.replayFrames.push(frame);
   }

@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SimulationEngine } from '../dist/index.js';
+import {
+  SimulationEngine,
+  runTacticalSimulation,
+} from '../dist/index.js';
 import type { LevelConfig } from '../dist/types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -142,4 +145,193 @@ test('Hidden child in second_bedroom requires full room search; What-If branchin
   assert.equal(branched, true);
   assert.equal(engine.getTruthState().timeS, 30);
   assert.equal(engine.getTruthState().victims['victim_child'].discovered, false);
+});
+
+test('Reignition triggers if embers are not overhauled, and overhaul prevents reignition', () => {
+  const runReignitionScenario = (performOverhaul: boolean) => {
+    const engine = new SimulationEngine(level03, 99);
+    // Open front door first
+    engine.issueCommand({
+      type: 'breach_opening',
+      targetRoomId: 'entry_hall',
+      targetOpeningId: 'front_security_door',
+      crewIds: ['ff_1', 'ff_2'],
+    });
+    engine.advance(72);
+    if (engine.getTruthState().activeTakeover) {
+      engine.resolveTakeover('control_door');
+    }
+
+    // Knock down living room fire with direct jet so room stays warm (>125C) with residual embers
+    const truth = engine.getTruthState();
+    const lr = truth.rooms['living_room'];
+    lr.hasFire = false;
+    lr.hrrKw = 0;
+    lr.flashover = false;
+    lr.smokeTempC = 260;
+    lr.residualEmberHeat = 0.72;
+    lr.overhauled = false;
+
+    if (performOverhaul) {
+      const ov = engine.issueCommand({
+        type: 'overhaul',
+        targetRoomId: 'living_room',
+        crewIds: ['ff_1', 'ff_2'],
+      });
+      assert.equal(ov.ok, true);
+    }
+
+    // Advance 65s while victims are still inside (mission keeps running)
+    for (let s = 0; s < 65; s++) {
+      engine.advance(1);
+      if (engine.getTruthState().activeTakeover) {
+        engine.resolveTakeover(engine.getTruthState().activeTakeover!.options[0].id);
+      }
+      if (engine.getTruthState().outcome !== 'running') break;
+    }
+
+    return {
+      reignitionCount: engine.getTruthState().rooms['living_room'].reignitionCount,
+      overhauled: engine.getTruthState().rooms['living_room'].overhauled,
+      hasFire: engine.getTruthState().rooms['living_room'].hasFire,
+      scoreReport: engine.getScoreReport(),
+    };
+  };
+
+  const withoutOverhaul = runReignitionScenario(false);
+  assert.ok(
+    withoutOverhaul.reignitionCount >= 1,
+    `Expected reignition without overhaul, got count=${withoutOverhaul.reignitionCount}`
+  );
+  assert.equal(withoutOverhaul.hasFire, true);
+  assert.equal(withoutOverhaul.scoreReport.metrics.totalReignitions, withoutOverhaul.reignitionCount);
+
+  const withOverhaul = runReignitionScenario(true);
+  assert.equal(withOverhaul.overhauled, true);
+  assert.equal(withOverhaul.reignitionCount, 0);
+  assert.equal(withOverhaul.hasFire, false);
+});
+
+test('Out-of-control failure triggers 30% warning then fails immediately at 40% burned area', () => {
+  const engine = new SimulationEngine(level03, 42);
+  let saw30Warn = false;
+
+  for (let s = 0; s < 600; s++) {
+    engine.advance(1);
+    const truth = engine.getTruthState();
+    if (truth.activeTakeover) {
+      // Passive choice so fire burns naturally
+      engine.resolveTakeover(truth.activeTakeover.options[1]?.id ?? truth.activeTakeover.options[0].id);
+    }
+    if (truth.outOfControlWarning) {
+      saw30Warn = true;
+    }
+    if (truth.outcome === 'failed') {
+      break;
+    }
+  }
+
+  const truth = engine.getTruthState();
+  const totalBurned = Object.values(truth.rooms).reduce((sum, r) => sum + r.burnedAreaM2, 0);
+  assert.equal(saw30Warn, true, 'Should trigger 30% out-of-control warning before failing');
+  assert.equal(truth.outcome, 'failed', 'Unmitigated fire must eventually fail');
+  assert.ok(
+    totalBurned >= level03.building.totalAreaM2 * 0.4 - 0.1 || /遇难|失控/.test(truth.failureReason ?? ''),
+    `Expected 40% burned out-of-control or fatal failure, got burned=${totalBurned.toFixed(1)}m2, reason=${truth.failureReason}`
+  );
+
+  // Also test exact 30% -> 40% boundary directly
+  const exactEngine = new SimulationEngine(level03, 7);
+  const exactTruth = exactEngine.getTruthState();
+  exactTruth.rooms['living_room'].burnedAreaM2 = 21.0; // 31.1%
+  exactEngine.step();
+  assert.equal(exactTruth.outOfControlWarning, true);
+  assert.equal(exactTruth.outcome, 'running');
+
+  exactTruth.rooms['living_room'].burnedAreaM2 = 26.0;
+  exactTruth.rooms['kitchen'].burnedAreaM2 = 1.2; // 27.2 m² > 27.0 m² (40%)
+  exactEngine.step();
+  assert.equal(exactTruth.outcome, 'failed');
+  assert.match(exactTruth.failureReason ?? '', /40%/);
+});
+
+test('Withdrawing after rescuing elder but leaving hidden child in second_bedroom fails mission', () => {
+  const engine = new SimulationEngine(level03, 42);
+  const truth = engine.getTruthState();
+
+  // Simulate elder rescued & fire extinguished, while child in second_bedroom is still unrescued
+  truth.victims['victim_elder'].status = 'rescued';
+  truth.victims['victim_elder'].rescuedAtS = 180;
+  truth.rooms['living_room'].hasFire = false;
+  truth.rooms['living_room'].hrrKw = 0;
+
+  const report = engine.withdrawAndFinish();
+  assert.equal(report.outcome, 'failed');
+  assert.equal(report.rank, 'FAIL');
+  assert.match(report.failureReason ?? '', /遗漏未救出/);
+  assert.match(report.failureReason ?? '', /乐乐/);
+});
+
+test('25% SCBA hard auto-abort withdraws interior firefighters safely', () => {
+  const engine = new SimulationEngine(level03, 42);
+  // Open front door
+  engine.issueCommand({
+    type: 'breach_opening',
+    targetRoomId: 'entry_hall',
+    targetOpeningId: 'front_security_door',
+    crewIds: ['ff_1', 'ff_2'],
+  });
+  engine.advance(72);
+  if (engine.getTruthState().activeTakeover) {
+    engine.resolveTakeover('pulse_fog');
+  }
+
+  // Set ff_1 SCBA just above 25% (26% = 78s) and start interior room search
+  const truth = engine.getTruthState();
+  truth.crew['ff_1'].scbaRemainingS = 78;
+  const cmdRes = engine.issueCommand({
+    type: 'search_room',
+    targetRoomId: 'master_bedroom',
+    crewIds: ['ff_1', 'ff_2'],
+  });
+  assert.equal(cmdRes.ok, true);
+
+  // Advance 5 seconds -> ff_1 drops below 25% (75s) and auto-abort triggers
+  for (let s = 0; s < 5; s++) {
+    engine.advance(1);
+    if (engine.getTruthState().activeTakeover) {
+      // Even if user picks extend or doesn't withdraw, test default auto-abort at 25%
+      if (engine.getTruthState().activeTakeover!.type === 'scba_alarm') {
+        engine.resolveTakeover('withdraw_now');
+      } else {
+        engine.resolveTakeover(engine.getTruthState().activeTakeover!.options[0].id);
+      }
+    }
+  }
+
+  assert.equal(truth.crew['ff_1'].locationRoomId, 'exterior');
+  assert.equal(truth.crew['ff_1'].assignedCommandId, null);
+  const abortedCmd = truth.commands.find((c) => c.id === cmdRes.commandId);
+  assert.equal(abortedCmd?.status, 'aborted');
+});
+
+test('Balance invariants: blind direct flood cannot reach S while optimal fog + search reaches A/S and records full room replay frames', () => {
+  const blind = runTacticalSimulation(level03, 'blind_direct', { maxTimeS: 600, seed: 20261122 });
+  const optimal = runTacticalSimulation(level03, 'optimal_fog_search', { maxTimeS: 600, seed: 20261122 });
+
+  assert.notEqual(
+    blind.scoreReport.rank,
+    'S',
+    `Blind direct jet flooding should not earn S rank (got ${blind.scoreReport.rank}, score=${blind.scoreReport.totalScore}, water=${blind.scoreReport.metrics.totalWaterRunoffL}L)`
+  );
+  assert.equal(optimal.outcome, 'victory', `Optimal fog + search should win, got ${optimal.outcome}: ${optimal.failureReason}`);
+  assert.ok(
+    optimal.scoreReport.rank === 'S' || optimal.scoreReport.rank === 'A',
+    `Optimal fog + search should reach A/S, got ${optimal.scoreReport.rank} (score=${optimal.scoreReport.totalScore}, water=${optimal.scoreReport.metrics.totalWaterRunoffL}L, rescue=${optimal.scoreReport.metrics.rescueTimeS}s)`
+  );
+
+  // Verify ReplayKeyframe carries full room & victim snapshots for timeline preview
+  const lastFrame = optimal.frames[optimal.frames.length - 1];
+  assert.ok(lastFrame && lastFrame.rooms['living_room'], 'ReplayKeyframe should include per-room snapshots');
+  assert.ok(lastFrame && lastFrame.victims['victim_child'], 'ReplayKeyframe should include per-victim FED snapshots');
 });

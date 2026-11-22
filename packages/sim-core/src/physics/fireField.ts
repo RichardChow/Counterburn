@@ -130,6 +130,8 @@ export function stepFireField(
         room.hasFire = false;
         room.hrrKw = 0;
         room.flashover = false;
+        // Cap ember heat on initial knockdown so there is a realistic smoldering incubation window for overhaul
+        room.residualEmberHeat = Math.min(room.residualEmberHeat, 0.74);
         state.decisionLog.push({
           timeS: state.timeS,
           kind: 'event',
@@ -156,13 +158,16 @@ export function stepFireField(
       }
     } else {
       // No active flame: check reignition risk if not overhauled
+      const isBeingOverhauled = state.commands.some(
+        (c) => c.status === 'active' && c.type === 'overhaul' && c.targetRoomId === room.id
+      );
       if (!room.overhauled && room.residualEmberHeat > 0.35 && room.fuelRemainingKg > 5) {
-        // Cooling with water reduces ember heat
-        if (cooling.fireCoolingKw > 0) {
+        // Cooling with water or active overhaul suppresses smoldering embers
+        if (cooling.fireCoolingKw > 0 || isBeingOverhauled) {
           room.residualEmberHeat = Math.max(0, room.residualEmberHeat - dt * 0.04);
-        } else if (room.smokeTempC > 180) {
-          // Slow heat buildup toward reignition
-          room.residualEmberHeat = Math.min(1, room.residualEmberHeat + dt * 0.006);
+        } else if (room.smokeTempC > 125) {
+          // Smoldering polyurethane / timber reheats if room remains warm without overhaul
+          room.residualEmberHeat = Math.min(1, room.residualEmberHeat + dt * 0.0085);
           if (room.residualEmberHeat >= 0.92) {
             room.hasFire = true;
             room.hrrKw = 260;

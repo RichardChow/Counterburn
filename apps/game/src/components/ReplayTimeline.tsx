@@ -1,27 +1,54 @@
-import React from 'react';
-import type { DecisionLogEntry, ReplayKeyframe, ScoreReport } from '@counterburn/sim-core';
+import React, { useState } from 'react';
+import type {
+  DecisionLogEntry,
+  LevelConfig,
+  ReplayKeyframe,
+  ScoreReport,
+} from '@counterburn/sim-core';
+
+export interface RouteScoreSnapshot {
+  branchFromS: number;
+  finishedAtS: number;
+  report: ScoreReport;
+}
 
 interface ReplayTimelineProps {
+  level: LevelConfig;
   frames: ReplayKeyframe[];
   decisions: DecisionLogEntry[];
   checkpoints: number[];
   scoreReport: ScoreReport;
+  previousRoute: RouteScoreSnapshot | null;
   showScoreOverlay: boolean;
   onBranchFrom: (timeS: number) => void;
   onCloseScore: () => void;
   onRestart: () => void;
 }
 
+function fmtDelta(curr: number, prev: number, invertBetter = false): { text: string; color: string } {
+  const diff = Number((curr - prev).toFixed(1));
+  if (Math.abs(diff) < 0.05) return { text: '±0', color: '#94a3b8' };
+  const improved = invertBetter ? diff < 0 : diff > 0;
+  return {
+    text: `${diff > 0 ? '+' : ''}${diff}`,
+    color: improved ? '#86efac' : '#fca5a5',
+  };
+}
+
 export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
+  level,
   frames,
   decisions,
   checkpoints,
   scoreReport,
+  previousRoute,
   showScoreOverlay,
   onBranchFrom,
   onCloseScore,
   onRestart,
 }) => {
+  const [inspectedTimeS, setInspectedTimeS] = useState<number | null>(null);
+
   const maxTime = Math.max(60, frames[frames.length - 1]?.timeS ?? 60);
   const w = 900;
   const h = 110;
@@ -37,19 +64,133 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
     .map((f, i) => `${i === 0 ? 'M' : 'L'} ${toX(f.timeS).toFixed(1)} ${hrrToY(f.totalHrrKw).toFixed(1)}`)
     .join(' ');
 
+  const inspectedFrame: ReplayKeyframe | null =
+    inspectedTimeS !== null && frames.length > 0
+      ? frames.reduce((best, f) =>
+          Math.abs(f.timeS - inspectedTimeS) < Math.abs(best.timeS - inspectedTimeS) ? f : best
+        )
+      : null;
+
+  const nearbyDecisions =
+    inspectedFrame !== null
+      ? decisions.filter((d) => Math.abs(d.timeS - inspectedFrame.timeS) <= 4)
+      : [];
+
+  const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * w;
+    const clamped = Math.max(24, Math.min(w - 24, relX));
+    const t = Math.round(((clamped - 24) / (w - 48)) * maxTime);
+    setInspectedTimeS(t);
+  };
+
+  const renderRouteComparison = () => {
+    if (!previousRoute) return null;
+    const oldR = previousRoute.report;
+    const newR = scoreReport;
+
+    const rows: Array<{
+      label: string;
+      oldVal: string;
+      newVal: string;
+      delta: { text: string; color: string };
+    }> = [
+      {
+        label: '搜救速度 (35%)',
+        oldVal: `${oldR.rescueScore}`,
+        newVal: `${newR.rescueScore}`,
+        delta: fmtDelta(newR.rescueScore, oldR.rescueScore),
+      },
+      {
+        label: '灭火速度 (25%)',
+        oldVal: `${oldR.extinguishScore}`,
+        newVal: `${newR.extinguishScore}`,
+        delta: fmtDelta(newR.extinguishScore, oldR.extinguishScore),
+      },
+      {
+        label: '水渍控制 (20%)',
+        oldVal: `${oldR.waterDamageScore}`,
+        newVal: `${newR.waterDamageScore}`,
+        delta: fmtDelta(newR.waterDamageScore, oldR.waterDamageScore),
+      },
+      {
+        label: '火灾损失 (20%)',
+        oldVal: `${oldR.fireDamageScore}`,
+        newVal: `${newR.fireDamageScore}`,
+        delta: fmtDelta(newR.fireDamageScore, oldR.fireDamageScore),
+      },
+      {
+        label: '综合加权总分',
+        oldVal: `${oldR.totalScore} (${oldR.rank})`,
+        newVal: `${newR.totalScore} (${newR.rank})`,
+        delta: fmtDelta(newR.totalScore, oldR.totalScore),
+      },
+      {
+        label: '总积水体积 (越低越优)',
+        oldVal: `${oldR.metrics.totalWaterRunoffL} L`,
+        newVal: `${newR.metrics.totalWaterRunoffL} L`,
+        delta: fmtDelta(newR.metrics.totalWaterRunoffL, oldR.metrics.totalWaterRunoffL, true),
+      },
+      {
+        label: '过火面积 (越低越优)',
+        oldVal: `${oldR.metrics.totalBurnedAreaM2} m²`,
+        newVal: `${newR.metrics.totalBurnedAreaM2} m²`,
+        delta: fmtDelta(newR.metrics.totalBurnedAreaM2, oldR.metrics.totalBurnedAreaM2, true),
+      },
+    ];
+
+    return (
+      <div className="compare-box">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <span style={{ fontWeight: 700, color: '#7dd3fc', fontSize: 12 }}>
+            「如果当时」分叉路线对比（分叉点 T+{previousRoute.branchFromS}s）
+          </span>
+          <span style={{ fontSize: 11, color: '#94a3b8' }}>
+            原路线结束于 T+{previousRoute.finishedAtS}s vs 当前分叉路线
+          </span>
+        </div>
+        <table className="compare-table">
+          <thead>
+            <tr>
+              <th>评分维度 / 指标</th>
+              <th>原路线</th>
+              <th>分叉新路线</th>
+              <th>变化 Δ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <td>{r.label}</td>
+                <td style={{ fontFamily: 'var(--font-mono)' }}>{r.oldVal}</td>
+                <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{r.newVal}</td>
+                <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: r.delta.color }}>
+                  {r.delta.text}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
   return (
     <>
       <div className="panel">
         <div className="panel-header">
           <span className="panel-title">
-            双时间轴复盘（上方：火势/烟温演化曲线 · 下方：指挥决策节点与「如果当时」分叉点）
+            双时间轴复盘（点击曲线或任意决策圆点预览当时全房快照 · 支持「如果当时」分叉）
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {checkpoints.slice(-8).map((cp) => (
+            {checkpoints.slice(-7).map((cp) => (
               <button
                 key={cp}
                 style={{ padding: '2px 7px', fontSize: 11 }}
-                onClick={() => onBranchFrom(cp)}
+                onClick={() => {
+                  setInspectedTimeS(null);
+                  onBranchFrom(cp);
+                }}
                 title="回溯至该时刻重新指挥（如果当时推演）"
               >
                 ↺ 回溯 T+{cp}s
@@ -58,7 +199,11 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
           </div>
         </div>
 
-        <svg viewBox={`0 0 ${w} ${h + 26}`} style={{ width: '100%', height: 136, background: '#090d13', borderRadius: 6 }}>
+        <svg
+          viewBox={`0 0 ${w} ${h + 28}`}
+          style={{ width: '100%', height: 140, background: '#090d13', borderRadius: 6, cursor: 'crosshair' }}
+          onClick={handleSvgClick}
+        >
           {/* 600°C flashover reference line */}
           <line
             x1={24}
@@ -76,8 +221,32 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
           {hrrPath && <path d={hrrPath} fill="none" stroke="#f59e0b" strokeWidth="2" />}
           {tempPath && <path d={tempPath} fill="none" stroke="#ef4444" strokeWidth="1.8" />}
 
+          {/* Selected inspection cursor */}
+          {inspectedFrame && (
+            <g>
+              <line
+                x1={toX(inspectedFrame.timeS)}
+                x2={toX(inspectedFrame.timeS)}
+                y1={8}
+                y2={h + 18}
+                stroke="#38bdf8"
+                strokeWidth="1.5"
+                strokeDasharray="3 2"
+              />
+              <text
+                x={Math.min(w - 70, toX(inspectedFrame.timeS) + 4)}
+                y={18}
+                fill="#7dd3fc"
+                fontSize="10"
+                fontWeight="700"
+              >
+                快照 T+{inspectedFrame.timeS}s
+              </text>
+            </g>
+          )}
+
           {/* Decision markers track */}
-          <line x1={24} x2={w - 24} y1={h + 10} y2={h + 10} stroke="#243345" strokeWidth="2" />
+          <line x1={24} x2={w - 24} y1={h + 12} y2={h + 12} stroke="#243345" strokeWidth="2" />
           {decisions.map((d, idx) => {
             const x = toX(d.timeS);
             const col =
@@ -88,15 +257,103 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
                   : d.kind === 'command'
                     ? '#38bdf8'
                     : '#94a3b8';
+            const isActive =
+              inspectedFrame !== null && Math.abs(d.timeS - inspectedFrame.timeS) <= 1;
             return (
-              <g key={`${d.timeS}_${idx}`}>
-                <circle cx={x} cy={h + 10} r={4} fill={col}>
+              <g
+                key={`${d.timeS}_${idx}`}
+                style={{ cursor: 'pointer' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInspectedTimeS(Math.round(d.timeS));
+                }}
+              >
+                <circle
+                  cx={x}
+                  cy={h + 12}
+                  r={isActive ? 6 : 4.5}
+                  fill={col}
+                  stroke={isActive ? '#fff' : 'none'}
+                  strokeWidth={1.5}
+                >
                   <title>{`T+${Math.round(d.timeS)}s ${d.label}: ${d.detail}`}</title>
                 </circle>
               </g>
             );
           })}
         </svg>
+
+        {/* Full-Room Snapshot Preview for clicked timeline node */}
+        {inspectedFrame && (
+          <div className="snapshot-drawer">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <span style={{ fontWeight: 700, color: '#7dd3fc', fontSize: 12 }}>
+                时间轴全房快照预览 · T+{inspectedFrame.timeS}s（总 HRR {inspectedFrame.totalHrrKw} kW · 过火 {inspectedFrame.totalBurnedAreaM2} m² · 积水 {inspectedFrame.totalWaterRunoffL} L）
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="amber-btn"
+                  style={{ padding: '2px 8px', fontSize: 11 }}
+                  onClick={() => {
+                    const target = inspectedFrame.timeS;
+                    setInspectedTimeS(null);
+                    onBranchFrom(target);
+                  }}
+                >
+                  ↺ 从 T+{inspectedFrame.timeS}s 发起「如果当时」分叉
+                </button>
+                <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => setInspectedTimeS(null)}>
+                  收起快照
+                </button>
+              </div>
+            </div>
+
+            {nearbyDecisions.length > 0 && (
+              <div style={{ fontSize: 11, color: '#fde68a', marginTop: 4 }}>
+                该时刻决策/事件：{nearbyDecisions.map((d) => `[T+${Math.round(d.timeS)}s ${d.label}] ${d.detail}`).join(' ； ')}
+              </div>
+            )}
+
+            <div className="snapshot-room-grid">
+              {level.rooms.map((rCfg) => {
+                const snap = inspectedFrame.rooms?.[rCfg.id];
+                if (!snap) return null;
+                return (
+                  <div
+                    key={rCfg.id}
+                    className={`snapshot-room-card ${snap.flashover ? 'flashover' : snap.hasFire ? 'burning' : ''}`}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 11 }}>
+                      <span>{rCfg.name}</span>
+                      <span style={{ color: snap.flashover ? '#fca5a5' : snap.hasFire ? '#fb923c' : '#94a3b8' }}>
+                        {snap.flashover ? '闪燃' : snap.hasFire ? `${snap.hrrKw}kW` : '无明火'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: '#cbd5e1' }}>
+                      烟温 {snap.smokeTempC}℃ · 烟高 {snap.smokeHeightM}m
+                    </div>
+                    <div style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}>
+                      积水 {snap.standingWaterL}L · 过火 {snap.burnedAreaM2}m²
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {inspectedFrame.victims && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>
+                {Object.values(inspectedFrame.victims).map((v) => (
+                  <span key={v.victimId} style={{ fontFamily: 'var(--font-mono)' }}>
+                    被困者 {v.name}：FED {(v.fed * 100).toFixed(0)}% ({v.status})
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Inline What-If Route Comparison when branched */}
+        {previousRoute && !showScoreOverlay && renderRouteComparison()}
 
         <div className="legend-row">
           <span className="legend-item">
@@ -106,7 +363,7 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
             <span className="dot" style={{ background: '#ef4444' }} /> 最高上层烟温 (℃)
           </span>
           <span className="legend-item">
-            <span className="dot" style={{ background: '#38bdf8' }} /> 指挥指令节点（悬停查看详情）
+            <span className="dot" style={{ background: '#38bdf8' }} /> 决策节点（点击预览全房快照）
           </span>
           <span className="legend-item">
             当前四维实时预估分：<strong>{scoreReport.totalScore}</strong>（水渍 {scoreReport.metrics.totalWaterRunoffL}L / 过火 {scoreReport.metrics.totalBurnedAreaM2}m²）
@@ -116,7 +373,7 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
 
       {showScoreOverlay && (
         <div className="modal-backdrop">
-          <div className="modal-box" style={{ maxWidth: 700 }}>
+          <div className="modal-box" style={{ maxWidth: 740, maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <div style={{ fontSize: 18, fontWeight: 800 }}>
@@ -153,8 +410,11 @@ export const ReplayTimeline: React.FC<ReplayTimelineProps> = ({
             </div>
 
             <div style={{ fontSize: 12, color: '#cbd5e1', fontFamily: 'monospace' }}>
-              综合加权得分：<strong>{scoreReport.totalScore}</strong> · 积水：{scoreReport.metrics.totalWaterRunoffL} L（S级线 120 L）· 过火：{scoreReport.metrics.totalBurnedAreaM2} m²（S级线 18 m²）· 复燃：{scoreReport.metrics.totalReignitions} 次
+              综合加权得分：<strong>{scoreReport.totalScore}</strong> · 积水：{scoreReport.metrics.totalWaterRunoffL} L（S级线 {level.benchmarks.waterRunoffLimitL} L）· 过火：{scoreReport.metrics.totalBurnedAreaM2} m²（S级线 {level.benchmarks.burnedAreaLimitM2} m²）· 复燃：{scoreReport.metrics.totalReignitions} 次
             </div>
+
+            {/* What-If Old vs New Route Four-Dimension Comparison */}
+            {renderRouteComparison()}
 
             <div>
               <div style={{ fontWeight: 700, marginBottom: 6, color: '#fde68a' }}>

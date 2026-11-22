@@ -8,8 +8,10 @@ import {
 import level03Raw from '@data/levels/level03_house.json';
 import { CommandPanel } from './components/CommandPanel';
 import { CrossSectionView, type ViewMode } from './components/CrossSectionView';
+import { DispatchBriefingModal } from './components/DispatchBriefingModal';
+import { FloorPlanMiniMap } from './components/FloorPlanMiniMap';
 import { RadioFeed } from './components/RadioFeed';
-import { ReplayTimeline } from './components/ReplayTimeline';
+import { ReplayTimeline, type RouteScoreSnapshot } from './components/ReplayTimeline';
 import { TakeoverModal } from './components/TakeoverModal';
 
 const level03 = level03Raw as unknown as LevelConfig;
@@ -23,12 +25,14 @@ function formatClock(seconds: number): string {
 export const App: React.FC = () => {
   const engineRef = useRef<SimulationEngine>(new SimulationEngine(level03, 20261122));
   const [, setVersion] = useState(0);
-  const [speed, setSpeed] = useState<number>(1);
+  const [showBriefing, setShowBriefing] = useState<boolean>(true);
+  const [speed, setSpeed] = useState<number>(0);
   const [viewMode, setViewMode] = useState<ViewMode>('commander');
   const [selectedRoomId, setSelectedRoomId] = useState<string>('living_room');
   const [selectedCrewIds, setSelectedCrewIds] = useState<string[]>(['ff_1', 'ff_2']);
   const [lastError, setLastError] = useState<string | null>(null);
   const [showScoreModal, setShowScoreModal] = useState<boolean>(false);
+  const [previousRoute, setPreviousRoute] = useState<RouteScoreSnapshot | null>(null);
 
   const forceRefresh = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -113,18 +117,35 @@ export const App: React.FC = () => {
   };
 
   const handleBranchFrom = (timeS: number) => {
+    // Save current route's 4D score snapshot before branching so player can compare Old vs New route!
+    const preReport = engine.getScoreReport();
+    const preTime = Math.round(engine.getTruthState().timeS);
     const ok = engine.branchFromTime(timeS);
     if (ok) {
+      setPreviousRoute({
+        branchFromS: Math.round(engine.getTruthState().timeS),
+        finishedAtS: preTime,
+        report: preReport,
+      });
       setLastError(null);
       setShowScoreModal(false);
+      setShowBriefing(false);
       setSpeed(1);
       forceRefresh();
     }
   };
 
+  const handleConfirmDispatch = () => {
+    setShowBriefing(false);
+    setSpeed(1);
+    forceRefresh();
+  };
+
   const handleRestart = () => {
     engineRef.current = new SimulationEngine(level03, 20261122);
-    setSpeed(1);
+    setSpeed(0);
+    setShowBriefing(true);
+    setPreviousRoute(null);
     setLastError(null);
     setShowScoreModal(false);
     setSelectedCrewIds(['ff_1', 'ff_2']);
@@ -220,14 +241,24 @@ export const App: React.FC = () => {
               </span>
             </div>
 
-            <CrossSectionView
-              level={level03}
-              truth={truth}
-              perceived={perceived}
-              viewMode={viewMode}
-              selectedRoomId={selectedRoomId}
-              onSelectRoom={setSelectedRoomId}
-            />
+            <div className="viewport-split">
+              <CrossSectionView
+                level={level03}
+                truth={truth}
+                perceived={perceived}
+                viewMode={viewMode}
+                selectedRoomId={selectedRoomId}
+                onSelectRoom={setSelectedRoomId}
+              />
+              <FloorPlanMiniMap
+                level={level03}
+                truth={truth}
+                perceived={perceived}
+                viewMode={viewMode}
+                selectedRoomId={selectedRoomId}
+                onSelectRoom={setSelectedRoomId}
+              />
+            </div>
 
             <div className="legend-row">
               <span className="legend-item">
@@ -246,10 +277,12 @@ export const App: React.FC = () => {
           </div>
 
           <ReplayTimeline
+            level={level03}
             frames={truth.replayFrames}
             decisions={truth.decisionLog}
             checkpoints={engine.getAvailableCheckpointTimes()}
             scoreReport={scoreReport}
+            previousRoute={previousRoute}
             showScoreOverlay={showScoreModal}
             onBranchFrom={handleBranchFrom}
             onCloseScore={() => setShowScoreModal(false)}
@@ -271,8 +304,13 @@ export const App: React.FC = () => {
         </aside>
       </main>
 
+      {/* Stage 2: 90s Simplified Dispatch Briefing & Confirmation */}
+      {showBriefing && (
+        <DispatchBriefingModal level={level03} onConfirmDispatch={handleConfirmDispatch} />
+      )}
+
       {/* 0.3x Slow-Motion Critical Takeover Window */}
-      {truth.activeTakeover && (
+      {!showBriefing && truth.activeTakeover && (
         <TakeoverModal event={truth.activeTakeover} onResolve={handleResolveTakeover} />
       )}
     </div>

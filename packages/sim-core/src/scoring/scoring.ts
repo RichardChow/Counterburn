@@ -55,6 +55,9 @@ export function evaluateMissionOutcome(state: TruthState, level: LevelConfig): v
 
   if (allExtinguished && state.fireExtinguishedAtS === null) {
     state.fireExtinguishedAtS = state.timeS;
+  } else if (!allExtinguished && state.fireExtinguishedAtS !== null) {
+    // Reignition occurred before mission ended; clear timestamp until finally extinguished
+    state.fireExtinguishedAtS = null;
   }
 
   if (allRescued && allExtinguished) {
@@ -129,7 +132,7 @@ export function buildScoreReport(state: TruthState, level: LevelConfig): ScoreRe
   let waterDamageScore = 100;
   if (totalWaterRunoffL > b.waterRunoffLimitL) {
     const excess = totalWaterRunoffL - b.waterRunoffLimitL;
-    waterDamageScore = Math.max(0, 100 - (excess / b.waterRunoffLimitL) * 70);
+    waterDamageScore = Math.max(0, 100 - (excess / b.waterRunoffLimitL) * 85);
   }
 
   // 4. Fire damage (20%) — penalizes burned area exceeding benchmark (18 m²)

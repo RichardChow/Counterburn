@@ -33,11 +33,11 @@ export function stepSmokeField(
     };
 
     const roomVolM3 = room.areaM2 * room.ceilingHeightM;
-    // Effective thermal mass of upper smoke zone + surface lining (calibrated for 5-6 min Level 3 flashover)
-    const thermalMass = Math.max(35, roomVolM3 * 6.2);
+    // Effective thermal mass of upper smoke zone + surface lining (calibrated for 5:30-5:50 Level 3 flashover)
+    const thermalMass = Math.max(35, roomVolM3 * 6.02);
 
     // Natural wall/ceiling convective & radiative heat loss
-    const boundaryLossKw = Math.max(0, (room.smokeTempC - AMBIENT_TEMP_C) * room.areaM2 * 0.102);
+    const boundaryLossKw = Math.max(0, (room.smokeTempC - AMBIENT_TEMP_C) * room.areaM2 * 0.098);
 
     // Check exterior openings for smoke venting
     let exteriorVentAreaM2 = 0;
@@ -52,10 +52,11 @@ export function stepSmokeField(
       }
     }
 
-    // Exterior ventilation vents hot smoke out (cooling upper layer & lifting smoke height!)
+    // Exterior ventilation vents hot smoke out (lifts smoke height, moderate heat venting;
+    // uncoordinated venting feeds O2 in fireField and can accelerate flashover!)
     const ventHeatLossKw =
       exteriorVentAreaM2 > 0
-        ? exteriorVentAreaM2 * Math.max(0, room.smokeTempC - AMBIENT_TEMP_C) * 1.45
+        ? exteriorVentAreaM2 * Math.max(0, room.smokeTempC - AMBIENT_TEMP_C) * 0.62
         : 0;
 
     // Convective fraction of HRR entering upper smoke layer (~0.68)
