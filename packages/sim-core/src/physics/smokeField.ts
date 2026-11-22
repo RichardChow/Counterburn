@@ -1,0 +1,129 @@
+import { AMBIENT_TEMP_C } from '../constants.js';
+import type { RoomState, TruthState } from '../types.js';
+import type { RoomWaterCooling } from './waterField.js';
+
+/**
+ * SmokeField: Two-zone model per room (upper hot smoke layer + lower clear layer).
+ * Outputs the critical visible quantities:
+ * - smokeTempC (℃)
+ * - smokeHeightM (m from floor to smoke interface; <1.5m = standing impairment)
+ * - coPpm (carbon monoxide concentration)
+ * - visibilityM (≈ 3 / K)
+ */
+export function stepSmokeField(
+  state: TruthState,
+  coolingByRoom: Record<string, RoomWaterCooling>,
+  dt: number
+): void {
+  const tempDeltas: Record<string, number> = {};
+  const heightDeltas: Record<string, number> = {};
+  const coDeltas: Record<string, number> = {};
+
+  for (const id of Object.keys(state.rooms)) {
+    tempDeltas[id] = 0;
+    heightDeltas[id] = 0;
+    coDeltas[id] = 0;
+  }
+
+  for (const room of Object.values(state.rooms)) {
+    const cooling = coolingByRoom[room.id] ?? {
+      fireCoolingKw: 0,
+      smokeCoolingKw: 0,
+      runoffAddedL: 0,
+    };
+
+    const roomVolM3 = room.areaM2 * room.ceilingHeightM;
+    // Effective thermal mass of upper smoke zone + surface lining (calibrated for 5-6 min Level 3 flashover)
+    const thermalMass = Math.max(35, roomVolM3 * 6.2);
+
+    // Natural wall/ceiling convective & radiative heat loss
+    const boundaryLossKw = Math.max(0, (room.smokeTempC - AMBIENT_TEMP_C) * room.areaM2 * 0.102);
+
+    // Check exterior openings for smoke venting
+    let exteriorVentAreaM2 = 0;
+    for (const op of Object.values(state.openings)) {
+      const isOpen = op.status === 'open' || op.status === 'breached';
+      if (!isOpen) continue;
+      if (
+        (op.fromRoomId === 'exterior' && op.toRoomId === room.id) ||
+        (op.toRoomId === 'exterior' && op.fromRoomId === room.id)
+      ) {
+        exteriorVentAreaM2 += op.areaM2;
+      }
+    }
+
+    // Exterior ventilation vents hot smoke out (cooling upper layer & lifting smoke height!)
+    const ventHeatLossKw =
+      exteriorVentAreaM2 > 0
+        ? exteriorVentAreaM2 * Math.max(0, room.smokeTempC - AMBIENT_TEMP_C) * 1.45
+        : 0;
+
+    // Convective fraction of HRR entering upper smoke layer (~0.68)
+    const convectiveHrrKw = room.hrrKw * 0.68;
+    const netHeatKw = convectiveHrrKw - boundaryLossKw - ventHeatLossKw - cooling.smokeCoolingKw * 1.15;
+
+    tempDeltas[room.id] += (netHeatKw / thermalMass) * dt;
+
+    // Smoke layer descent from fire plume vs venting lift
+    const smokeFillMPerS = room.hasFire
+      ? (room.hrrKw / Math.max(800, room.areaM2 * 90)) * 0.0072
+      : 0;
+    const ventLiftMPerS =
+      exteriorVentAreaM2 > 0
+        ? (exteriorVentAreaM2 / Math.max(4, room.areaM2)) * 0.16 * (room.ceilingHeightM - room.smokeHeightM)
+        : 0;
+    const passiveClearMPerS = !room.hasFire && room.smokeTempC < 120 ? 0.004 : 0;
+
+    heightDeltas[room.id] += (ventLiftMPerS + passiveClearMPerS - smokeFillMPerS) * dt;
+
+    // CO production (higher when under-ventilated, i.e., exteriorVentAreaM2 == 0)
+    const underVentMultiplier = exteriorVentAreaM2 === 0 ? 1.45 : 0.85;
+    const coGenPpmPerS = room.hasFire ? (room.hrrKw / Math.max(10, roomVolM3)) * 0.65 * underVentMultiplier : 0;
+    const coVentPpmPerS = exteriorVentAreaM2 > 0 ? room.coPpm * 0.025 * exteriorVentAreaM2 : 0;
+    coDeltas[room.id] += (coGenPpmPerS - coVentPpmPerS) * dt;
+  }
+
+  // Inter-room smoke & heat propagation across interior openings
+  for (const op of Object.values(state.openings)) {
+    if (op.fromRoomId === 'exterior' || op.toRoomId === 'exterior') continue;
+    const a: RoomState | undefined = state.rooms[op.fromRoomId];
+    const b: RoomState | undefined = state.rooms[op.toRoomId];
+    if (!a || !b) continue;
+
+    // Inter-room thermal & smoke exchange rate (1/s scaled by opening area)
+    const conductance =
+      op.status === 'open' || op.status === 'breached'
+        ? 0.0042 * op.areaM2
+        : op.status === 'ajar'
+          ? 0.0018 * op.areaM2
+          : 0.0002 * op.areaM2;
+
+    const dTemp = a.smokeTempC - b.smokeTempC;
+    const tempFlux = dTemp * conductance * dt;
+    tempDeltas[a.id] -= tempFlux * (b.areaM2 / (a.areaM2 + b.areaM2));
+    tempDeltas[b.id] += tempFlux * (a.areaM2 / (a.areaM2 + b.areaM2));
+
+    // Smoke layer equalizes from thicker (lower height) to clearer (higher height) room
+    const dHeight = b.smokeHeightM - a.smokeHeightM;
+    const heightFlux = dHeight * conductance * 0.9 * dt;
+    heightDeltas[a.id] += heightFlux * 0.3;
+    heightDeltas[b.id] -= heightFlux * 0.85;
+
+    const dCo = a.coPpm - b.coPpm;
+    const coFlux = dCo * conductance * 1.4 * dt;
+    coDeltas[a.id] -= coFlux * 0.35;
+    coDeltas[b.id] += coFlux * 0.75;
+  }
+
+  // Apply deltas & clamp to physical bounds
+  for (const room of Object.values(state.rooms)) {
+    room.smokeTempC = Math.max(AMBIENT_TEMP_C, Math.min(1150, room.smokeTempC + tempDeltas[room.id]));
+    room.smokeHeightM = Math.max(0.25, Math.min(room.ceilingHeightM, room.smokeHeightM + heightDeltas[room.id]));
+    room.coPpm = Math.max(0, Math.min(12000, room.coPpm + coDeltas[room.id]));
+
+    // Visibility V ≈ 3 / K, where extinction coefficient K scales with smoke thickness & CO proxy
+    const smokeThickness = Math.max(0.01, (room.ceilingHeightM - room.smokeHeightM) / room.ceilingHeightM);
+    const extinctionK = Math.max(0.15, (room.coPpm / 450) * (0.4 + smokeThickness * 1.8));
+    room.visibilityM = Math.max(0.4, Math.min(20, 3.0 / extinctionK));
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "counterburn-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "逆火而行 (Counterburn) — 2D/2.5D 横版消防救援指挥模拟游戏",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@counterburn/game",
+    "build": "npm run build --workspace=@counterburn/sim-core && npm run build --workspace=@counterburn/game",
+    "test": "npm run test --workspace=@counterburn/sim-core",
+    "typecheck": "npm run typecheck --workspace=@counterburn/sim-core && npm run typecheck --workspace=@counterburn/game"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
