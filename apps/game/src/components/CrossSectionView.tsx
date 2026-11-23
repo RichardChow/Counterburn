@@ -50,7 +50,7 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
     isWebGL2: true,
   });
 
-  // Mount Three.js WebGL2 2.5D Cinematic Renderer once per level
+  // Mount Fullscreen Three.js WebGL2 REPLACED-Style 2.5D Pixel Renderer once per level
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
@@ -77,7 +77,7 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
     };
   }, [level]);
 
-  // Sync simulation state into Three.js scene (zero intrusion on sim-core!)
+  // Sync simulation state into Three.js scene
   useEffect(() => {
     rendererRef.current?.syncState(truth, perceived, viewMode, selectedRoomId);
   }, [truth, perceived, viewMode, selectedRoomId]);
@@ -107,7 +107,7 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.startX;
     if (Math.abs(dx) > 5) dragRef.current.moved = true;
-    const nextYaw = Math.max(-8, Math.min(8, Number((dragRef.current.startYaw + dx * 0.05).toFixed(1))));
+    const nextYaw = Math.max(-8, Math.min(8, Number((dragRef.current.startYaw + dx * 0.045).toFixed(1))));
     setYawDeg(nextYaw);
   };
 
@@ -120,6 +120,10 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
     }
   };
 
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    rendererRef.current?.adjustZoom(e.deltaY);
+  };
+
   const primaryDoor = Object.values(truth.openings).find(
     (op) => op.fromRoomId === 'exterior' && op.type === 'door'
   );
@@ -128,20 +132,40 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
     Object.values(truth.openings).find((op) => op.type === 'window');
 
   return (
-    <div className="canvas-wrapper">
-      {/* Top Floating Camera & Performance Controls (never steals camera!) */}
+    <div className="cinema-stage-wrapper">
+      {/* Fullscreen Three.js 2.5D Pixel-Art WebGL2 Canvas */}
+      <div
+        ref={mountRef}
+        className="cross-section-canvas"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onWheel={handleWheel}
+        onPointerLeave={() => {
+          dragRef.current.active = false;
+        }}
+        title="点击建筑房间设为目标 · 水平拖拽体验 ±8° 2.5D 视差 · 滚轮缩放特写"
+      />
+
+      {webglError && (
+        <div className="webgl-fallback-note">
+          2.5D WebGL2 渲染上下文不可用（{webglError}），已保留下方房间态势交互条。
+        </div>
+      )}
+
+      {/* Floating Minimalist Camera & Perf Pill (Top-Left below main top bar) */}
       <div className="viewport-hud-top">
         <div className="viewport-hud-group">
           <button
             className={cameraPreset === 'overview' ? 'active' : ''}
-            style={{ padding: '2px 7px', fontSize: 11 }}
+            style={{ padding: '3px 8px', fontSize: 11 }}
             onClick={() => setCameraPreset('overview')}
           >
             全景抽屉
           </button>
           <button
             className={cameraPreset === 'focus' ? 'active' : ''}
-            style={{ padding: '2px 7px', fontSize: 11 }}
+            style={{ padding: '3px 8px', fontSize: 11 }}
             onClick={() => setCameraPreset('focus')}
           >
             聚焦当前房
@@ -168,110 +192,93 @@ export const CrossSectionView: React.FC<CrossSectionViewProps> = ({
           )}
           <button
             className={bloomEnabled ? 'active' : ''}
-            style={{ padding: '2px 7px', fontSize: 11 }}
+            style={{ padding: '3px 8px', fontSize: 11 }}
             onClick={() => setBloomEnabled((v) => !v)}
             title="选择性泛光开关（中低配显卡可按需关闭以进一步提升帧率）"
           >
             Bloom {bloomEnabled ? '开' : '关'}
           </button>
-        </div>
-
-        <div className="perf-pill" title="GTX 1650 4GB 下限性能预算监控">
-          {perf.isWebGL2 ? 'WebGL2' : 'WebGL'} · {perf.fps} fps · {perf.drawCalls} DC
+          <span className="perf-pill" title="GTX 1650 4GB 下限性能预算监控">
+            {perf.isWebGL2 ? 'WebGL2' : 'WebGL'} · {perf.fps} fps · {perf.drawCalls} DC
+          </span>
         </div>
       </div>
 
-      {/* Three.js 2.5D WebGL2 Canvas Mount */}
-      <div
-        ref={mountRef}
-        className="cross-section-canvas"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerLeave={() => {
-          dragRef.current.active = false;
-        }}
-        title="点击任意房间设为战术目标 · 水平拖拽体验 ±8° 2.5D 视差横摆"
-      />
+      {/* Bottom Floating Translucent Room & Opening Dock */}
+      <div className="viewport-bottom-dock">
+        <div className="room-strip">
+          {level.rooms.map((rCfg) => {
+            const tRoom = truth.rooms[rCfg.id];
+            const pRoom = perceived.rooms[rCfg.id];
+            const isSelected = selectedRoomId === rCfg.id;
+            const showDetail =
+              viewMode === 'truth' ||
+              viewMode === 'thermal' ||
+              (pRoom &&
+                (pRoom.visibility === 'live' ||
+                  pRoom.visibility === 'reported' ||
+                  pRoom.visibility === 'thermal'));
+            const temp =
+              viewMode === 'commander' && pRoom?.smokeTempC !== null ? pRoom.smokeTempC : tRoom.smokeTempC;
+            const zSmoke =
+              viewMode === 'commander' && pRoom?.smokeHeightM !== null ? pRoom.smokeHeightM : tRoom.smokeHeightM;
+            const hrr =
+              viewMode === 'commander' && pRoom?.hrrKw !== null ? pRoom.hrrKw : tRoom.hrrKw;
 
-      {webglError && (
-        <div className="webgl-fallback-note">
-          2.5D WebGL2 渲染上下文不可用（{webglError}），已保留下方房间态势交互条。
+            return (
+              <button
+                key={rCfg.id}
+                className={`room-strip-item ${isSelected ? 'selected' : ''} ${tRoom.flashover && showDetail ? 'flashover' : ''}`}
+                onClick={() => onSelectRoom(rCfg.id)}
+              >
+                <div className="room-strip-head">
+                  <span>{rCfg.name}</span>
+                  {tRoom.collapseWarningActive && (
+                    <span style={{ color: '#fca5a5', fontSize: 9 }}>⚠结构</span>
+                  )}
+                  {tRoom.searched && !tRoom.collapseWarningActive && (
+                    <span style={{ color: '#86efac', fontSize: 9 }}>已搜</span>
+                  )}
+                </div>
+                {showDetail ? (
+                  <div className="room-strip-meta">
+                    <span style={{ color: temp >= 550 ? '#fca5a5' : '#e2e8f0' }}>{Math.round(temp)}℃</span>
+                    <span style={{ color: zSmoke < 1.5 ? '#fbbf24' : '#7dd3fc' }}>{zSmoke.toFixed(2)}m</span>
+                    <span>{Math.round(hrr)}kW</span>
+                  </div>
+                ) : (
+                  <div className="room-strip-meta" style={{ color: pRoom?.suspectedFire ? '#fbbf24' : '#94a3b8' }}>
+                    {pRoom?.suspectedFire ? '? 误报待核实' : pRoom?.visibility === 'exterior_cue' ? '外窗冒浓烟' : '外墙盲区'}
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
-      )}
 
-      {/* High-Readability Bottom Room Telemetry Strip (syncs cleanly with 2.5D rooms) */}
-      <div className="room-strip">
-        {level.rooms.map((rCfg) => {
-          const tRoom = truth.rooms[rCfg.id];
-          const pRoom = perceived.rooms[rCfg.id];
-          const isSelected = selectedRoomId === rCfg.id;
-          const showDetail =
-            viewMode === 'truth' ||
-            viewMode === 'thermal' ||
-            (pRoom &&
-              (pRoom.visibility === 'live' ||
-                pRoom.visibility === 'reported' ||
-                pRoom.visibility === 'thermal'));
-          const temp =
-            viewMode === 'commander' && pRoom?.smokeTempC !== null ? pRoom.smokeTempC : tRoom.smokeTempC;
-          const zSmoke =
-            viewMode === 'commander' && pRoom?.smokeHeightM !== null ? pRoom.smokeHeightM : tRoom.smokeHeightM;
-          const hrr =
-            viewMode === 'commander' && pRoom?.hrrKw !== null ? pRoom.hrrKw : tRoom.hrrKw;
-
-          return (
-            <button
-              key={rCfg.id}
-              className={`room-strip-item ${isSelected ? 'selected' : ''} ${tRoom.flashover && showDetail ? 'flashover' : ''}`}
-              onClick={() => onSelectRoom(rCfg.id)}
-            >
-              <div className="room-strip-head">
-                <span>{rCfg.name}</span>
-                {tRoom.collapseWarningActive && (
-                  <span style={{ color: '#fca5a5', fontSize: 9 }}>⚠结构</span>
-                )}
-                {tRoom.searched && !tRoom.collapseWarningActive && (
-                  <span style={{ color: '#86efac', fontSize: 9 }}>已搜</span>
-                )}
-              </div>
-              {showDetail ? (
-                <div className="room-strip-meta">
-                  <span style={{ color: temp >= 550 ? '#fca5a5' : '#e2e8f0' }}>{Math.round(temp)}℃</span>
-                  <span style={{ color: zSmoke < 1.5 ? '#fbbf24' : '#7dd3fc' }}>{zSmoke.toFixed(2)}m</span>
-                  <span>{Math.round(hrr)}kW</span>
-                </div>
-              ) : (
-                <div className="room-strip-meta" style={{ color: pRoom?.suspectedFire ? '#fbbf24' : '#64748b' }}>
-                  {pRoom?.suspectedFire ? '? 误报待核实' : pRoom?.visibility === 'exterior_cue' ? '外窗冒浓烟' : '未侦察草图'}
-                </div>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Exterior Door & Window / Roof Vent Status Footer */}
-      <div className="opening-status-bar">
-        {primaryDoor && (
-          <span>
-            {primaryDoor.name}：
-            <strong style={{ color: primaryDoor.status === 'breached' || primaryDoor.status === 'open' ? '#86efac' : '#fde68a' }}>
-              {primaryDoor.status === 'breached' || primaryDoor.status === 'open'
-                ? '已破开 [内攻开放]'
-                : `锁闭 (破拆${primaryDoor.breachDurationS}s)`}
-            </strong>
+        <div className="opening-status-bar">
+          {primaryDoor && (
+            <span>
+              {primaryDoor.name}：
+              <strong style={{ color: primaryDoor.status === 'breached' || primaryDoor.status === 'open' ? '#86efac' : '#fde68a' }}>
+                {primaryDoor.status === 'breached' || primaryDoor.status === 'open'
+                  ? '已破开 [内攻开放]'
+                  : `锁闭 (破拆${primaryDoor.breachDurationS}s)`}
+              </strong>
+            </span>
+          )}
+          {primaryVent && (
+            <span>
+              {primaryVent.name}：
+              <strong style={{ color: primaryVent.status === 'breached' || primaryVent.status === 'open' ? '#7dd3fc' : '#94a3b8' }}>
+                {primaryVent.status === 'breached' || primaryVent.status === 'open' ? '已开启排烟' : '关闭'}
+              </strong>
+            </span>
+          )}
+          <span style={{ color: '#94a3b8' }}>
+            拖拽 ±8° 视差 · 滚轮缩放特写 · 1.5m 蓝色虚线 = 站立失能警戒高度
           </span>
-        )}
-        {primaryVent && (
-          <span>
-            {primaryVent.name}：
-            <strong style={{ color: primaryVent.status === 'breached' || primaryVent.status === 'open' ? '#7dd3fc' : '#94a3b8' }}>
-              {primaryVent.status === 'breached' || primaryVent.status === 'open' ? '已开启排烟' : '关闭'}
-            </strong>
-          </span>
-        )}
-        <span style={{ color: '#64748b' }}>1.5m 蓝色虚线 = 站立失能警戒高度 · 前景飘烟 ≤30% 透明上限</span>
+        </div>
       </div>
     </div>
   );

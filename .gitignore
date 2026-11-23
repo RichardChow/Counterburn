@@ -30,3 +30,15 @@ coverage/
 # Packaged desktop artifacts
 src-tauri/target/
 release/
+
+# Local reference videos (do not commit large media to Git)
+*.mp4
+*.mov
+*.mkv
+*.mpv
+
+# Godot 4 local import cache
+apps/godot/.godot/
+
+# Local verification screenshots
+docs/screenshots/

@@ -74,8 +74,8 @@ export const DispatchBriefingModal: React.FC<DispatchBriefingModalProps> = ({
   const pct = Math.max(0, Math.min(100, (remainingS / DISPATCH_LIMIT_S) * 100));
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-box" style={{ maxWidth: 740, maxHeight: '92vh', overflowY: 'auto' }}>
+    <div className="modal-backdrop dispatch-live-dock">
+      <div className="modal-box dispatch-glass-panel" style={{ maxWidth: 460, maxHeight: '86vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <div>
             <div style={{ fontSize: 11, color: '#f59e0b', fontWeight: 700, letterSpacing: 1 }}>

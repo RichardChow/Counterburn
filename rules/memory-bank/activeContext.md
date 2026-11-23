@@ -1,15 +1,21 @@
 # Active Context — Counterburn（逆火而行）
 
 ## 当前焦点
-- **M3（M3-A + M3-B 全套系统扩展里程碑）已完成并推送至 `origin/main`**：
-  1. **M3-A（多层仿真与第 4 关）**：`sim-core` 垂直烟囱效应（6–8 倍）+ 楼顶天窗强排烟 + `StructureField` 30–60s 坍塌预警与 `0.3x structural_warning` 接管 + 第 4 关 `level04_apartment.json`（6F/12 房/182m²）+ Three.js 2.5D 多层剖面与火场编辑器多层支持，严守「任务内零新增操作界面」红线。
-  2. **M3-B（消防站备勤 + 多车编成 + 永久纪念墙 + 架空衔级）**：
-     - `packages/sim-core/src/campaign/campaign.ts`：纯函数战役与车辆编成引擎（架空三级指挥衔级：1 车 4 人 → 2 车 6 人 → 3 车 8 人，零数值膨胀；4 型车辆真实战术效应：水罐车 / 排烟车 +35% 排烟与 -30% 开窗耗时 / 抢险车 -25% 破拆防盗门 / 举高车；辖区并发警情质询；牺牲队员永久刻入纪念墙并由低经验新兵补缺）；
-     - `apps/game` 落地阶段一 `StationDutyModal`（班组疲劳/轻伤/轮休、当班语录、纪念墙、近期战评归档）、阶段二 `DispatchBriefingModal` 90 秒多车编成交互与 `localStorage` 持久化存档。
-  3. **全套验证全绿**：**25/25 单测通过**（`sim-core` 16 项 + `game` 9 项），全仓 `typecheck` & `build` 全绿，无头 Chrome CDP 实机验证消防站备勤、90 秒多车编成与 6 层 2.5D WebGL2 渲染零报错。
+- **路线 2 落地：Godot 4.7（Forward+ / Apple M4 Metal 4.0 & Windows Vulkan）《REPLACED》风格电影级 2.5D 像素主端 (`apps/godot`) 已建立并完成第 3 关 & 第 4 关可玩垂直切片！**
+  1. **真 3D + 高精像素 PBR + 电影光学管线**：
+     - Blender 5.3 无头建模脚本 [build_level03_assets.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/build_level03_assets.py) 导出 6 组真 3D `.glb`（红白条纹 3D 消防车含卷帘门/车顶拉梯/警灯架、街景前景轿车/路灯/锥筒、室内 3D 沙发/床/衣柜/厨具）；
+     - AI 生成高密度像素风贴图经 [process_textures.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/process_textures.py) 自动生成 Sobel 法线贴图、水洼镜面粗糙度贴图，并通过连通域算法精准提取 4 姿态写实比例像素消防员（待命/奔跑/挥斧破拆/跪姿持枪）与 2 名被困者精灵；
+     - Godot 4 Forward+ 开启原生 `VolumetricFog` 体积雾 + `SpotLight3D` 红蓝旋转警灯与窗外火光丁达尔光束 + `SSR` 湿柏油路真实倒影 + `CameraAttributesPractical` 电影浅景深六边形 Bokeh 虚化 + 2.39:1 上下黑边极简复古橙 HUD；
+  2. **核心玩法与双关卡直读共用 JSON**：
+     - [sim_core.gd](file:///Users/richardchow/workspace/Counterburn/apps/godot/scripts/sim_core.gd) 直读 `data/levels/level03_house.json` 与 `data/levels/level04_apartment.json`，覆盖 10Hz 五场火烟仿真、6 层垂直烟囱效应、楼顶天窗排烟、预制楼板 `StructureField` 坍塌预警、`0.3x` 慢动作自动推近接管窗口、90 秒左侧非遮挡接警单、四维战评与程序化三层音频（[audio_engine.gd](file:///Users/richardchow/workspace/Counterburn/apps/godot/scripts/audio_engine.gd)）；
+     - 最新实机渲染截图已存放在项目目录 `docs/screenshots/`（`godot_l3_commander.png`、`godot_l3_cutaway_breach.png`、`godot_l4_sixstory.png`）。
+- **现有 TypeScript 仓保持完整共存**：`packages/sim-core`（16 单测）+ `apps/editor`（独立火场编辑器）+ `apps/game`（9 单测）与 `apps/godot` 共用同一份 `data/levels/*.json`。
 
-## 下一步（等待用户验收 M3 后进入 M4 或扩展更多关卡）
-- 可视需求进入 **M4（1–9 关内容量产：第 1/2 关户外教学、第 5–9 关高层/地库/危化 BLEVE/客机/综合体分权指挥 + Tauri/Electron 桌面端打包与 Steam/WeGame 准备）**，或切回 `richardpc`（GTX 1650 4GB）执行 M2+M3 实机帧率验收。
+## 下一步
+- 继续在 `apps/godot` 推进：
+  1. 补齐消防站备勤界面、多车编成与永久纪念墙存档迁移至 Godot 4；
+  2. 扩展第 1–2 关户外教学 + 第 5–9 关完整战役关卡与剩余剥夺机制；
+  3. 同步至 `richardpc`（GTX 1650 4GB / Vulkan）实机压测帧率并配置 Godot macOS / Windows 一键导出。
 
 ## 阻塞点
 - 无。

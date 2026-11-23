@@ -1,0 +1,269 @@
+{
+  "id": "level03_house",
+  "index": 3,
+  "name": "单层民房",
+  "subtitle": "首次内攻 · 门背后是热还是火",
+  "description": "单层砖混老民房，客厅沙发电气故障阴燃后转明火。报警人慌乱中称「厨房起火，里面好像还有老人」。外部仅可见客厅南窗冒出灰黑浓烟。",
+  "building": {
+    "widthM": 9.0,
+    "depthM": 7.5,
+    "ceilingHeightM": 2.8,
+    "totalAreaM2": 67.5,
+    "hasUpperFloor": false,
+    "collapseEnabled": false
+  },
+  "dispatch": {
+    "radioDelayMinS": 2.0,
+    "radioDelayMaxS": 5.0,
+    "falseReportRoomId": "kitchen",
+    "falseReportMessage": "报警人称厨房着火、家里只有一位老人（待现场核实）",
+    "availableCrew": [
+      { "id": "ff_1", "name": "陈锋", "role": "班长 / 水枪手", "experience": 1.0, "scbaCapacityS": 300 },
+      { "id": "ff_2", "name": "周明", "role": "副手 / 搜救", "experience": 0.95, "scbaCapacityS": 300 },
+      { "id": "ff_3", "name": "林凯", "role": "破拆 / 供水", "experience": 0.9, "scbaCapacityS": 300 },
+      { "id": "ff_4", "name": "赵阳", "role": "新兵 / 侦察", "experience": 0.8, "scbaCapacityS": 300 }
+    ]
+  },
+  "rooms": [
+    {
+      "id": "entry_hall",
+      "name": "入户走廊",
+      "x": 0.0,
+      "y": 5.3,
+      "widthM": 2.5,
+      "depthM": 2.2,
+      "areaM2": 5.5,
+      "sectionX": 0.0,
+      "sectionWidth": 1.8,
+      "valueFactor": 0.8,
+      "initialFuelKg": 8,
+      "maxHrrKw": 600,
+      "initialSmokeTempC": 68,
+      "initialSmokeHeightM": 2.35,
+      "initialCoPpm": 180,
+      "exteriorVisible": false
+    },
+    {
+      "id": "bathroom",
+      "name": "卫生间",
+      "x": 0.0,
+      "y": 3.5,
+      "widthM": 2.5,
+      "depthM": 1.8,
+      "areaM2": 4.5,
+      "sectionX": 1.8,
+      "sectionWidth": 1.4,
+      "valueFactor": 0.6,
+      "initialFuelKg": 4,
+      "maxHrrKw": 300,
+      "initialSmokeTempC": 38,
+      "initialSmokeHeightM": 2.6,
+      "initialCoPpm": 60,
+      "exteriorVisible": false
+    },
+    {
+      "id": "living_room",
+      "name": "客厅",
+      "x": 2.5,
+      "y": 3.5,
+      "widthM": 6.5,
+      "depthM": 4.0,
+      "areaM2": 26.0,
+      "sectionX": 3.2,
+      "sectionWidth": 3.6,
+      "valueFactor": 1.2,
+      "initialFuelKg": 108,
+      "maxHrrKw": 3800,
+      "initialSmokeTempC": 265,
+      "initialSmokeHeightM": 1.95,
+      "initialCoPpm": 950,
+      "exteriorVisible": true,
+      "fireSource": {
+        "name": "布艺沙发",
+        "alphaKwPerS2": 0.012,
+        "initialFireTimeS": 316.2,
+        "initialHrrKw": 1200,
+        "initialBurnedAreaM2": 3.5
+      }
+    },
+    {
+      "id": "master_bedroom",
+      "name": "主卧",
+      "x": 0.0,
+      "y": 0.0,
+      "widthM": 4.0,
+      "depthM": 3.5,
+      "areaM2": 14.0,
+      "sectionX": 6.8,
+      "sectionWidth": 2.4,
+      "valueFactor": 1.3,
+      "initialFuelKg": 55,
+      "maxHrrKw": 2600,
+      "initialSmokeTempC": 92,
+      "initialSmokeHeightM": 2.1,
+      "initialCoPpm": 320,
+      "exteriorVisible": false
+    },
+    {
+      "id": "second_bedroom",
+      "name": "次卧",
+      "x": 4.0,
+      "y": 0.0,
+      "widthM": 2.8,
+      "depthM": 3.5,
+      "areaM2": 9.8,
+      "sectionX": 9.2,
+      "sectionWidth": 2.0,
+      "valueFactor": 1.1,
+      "initialFuelKg": 42,
+      "maxHrrKw": 2200,
+      "initialSmokeTempC": 75,
+      "initialSmokeHeightM": 2.2,
+      "initialCoPpm": 240,
+      "exteriorVisible": false
+    },
+    {
+      "id": "kitchen",
+      "name": "厨房",
+      "x": 6.8,
+      "y": 0.0,
+      "widthM": 2.2,
+      "depthM": 3.5,
+      "areaM2": 7.7,
+      "sectionX": 11.2,
+      "sectionWidth": 1.8,
+      "valueFactor": 1.0,
+      "initialFuelKg": 28,
+      "maxHrrKw": 1800,
+      "initialSmokeTempC": 82,
+      "initialSmokeHeightM": 2.25,
+      "initialCoPpm": 210,
+      "exteriorVisible": false
+    }
+  ],
+  "openings": [
+    {
+      "id": "front_security_door",
+      "name": "入户防盗门",
+      "type": "door",
+      "fromRoomId": "exterior",
+      "toRoomId": "entry_hall",
+      "areaM2": 1.8,
+      "initialState": "locked",
+      "breachDurationS": 90
+    },
+    {
+      "id": "living_south_window",
+      "name": "客厅南窗",
+      "type": "window",
+      "fromRoomId": "exterior",
+      "toRoomId": "living_room",
+      "areaM2": 2.25,
+      "initialState": "closed",
+      "breachDurationS": 12
+    },
+    {
+      "id": "master_east_window",
+      "name": "主卧外窗",
+      "type": "window",
+      "fromRoomId": "exterior",
+      "toRoomId": "master_bedroom",
+      "areaM2": 1.6,
+      "initialState": "closed",
+      "breachDurationS": 12
+    },
+    {
+      "id": "kitchen_back_door",
+      "name": "厨房后门",
+      "type": "door",
+      "fromRoomId": "exterior",
+      "toRoomId": "kitchen",
+      "areaM2": 1.7,
+      "initialState": "locked",
+      "breachDurationS": 75
+    },
+    {
+      "id": "hall_to_living",
+      "name": "走廊-客厅门",
+      "type": "interior_door",
+      "fromRoomId": "entry_hall",
+      "toRoomId": "living_room",
+      "areaM2": 1.8,
+      "initialState": "open",
+      "breachDurationS": 0
+    },
+    {
+      "id": "hall_to_bath",
+      "name": "卫生间门",
+      "type": "interior_door",
+      "fromRoomId": "entry_hall",
+      "toRoomId": "bathroom",
+      "areaM2": 1.5,
+      "initialState": "closed",
+      "breachDurationS": 5
+    },
+    {
+      "id": "living_to_master",
+      "name": "主卧门",
+      "type": "interior_door",
+      "fromRoomId": "living_room",
+      "toRoomId": "master_bedroom",
+      "areaM2": 1.6,
+      "initialState": "ajar",
+      "breachDurationS": 4
+    },
+    {
+      "id": "living_to_second",
+      "name": "次卧门",
+      "type": "interior_door",
+      "fromRoomId": "living_room",
+      "toRoomId": "second_bedroom",
+      "areaM2": 1.6,
+      "initialState": "ajar",
+      "breachDurationS": 4
+    },
+    {
+      "id": "living_to_kitchen",
+      "name": "厨房门",
+      "type": "interior_door",
+      "fromRoomId": "living_room",
+      "toRoomId": "kitchen",
+      "areaM2": 1.6,
+      "initialState": "open",
+      "breachDurationS": 0
+    }
+  ],
+  "victims": [
+    {
+      "id": "victim_elder",
+      "name": "王大爷（78岁）",
+      "roomId": "master_bedroom",
+      "initialFed": 0.32,
+      "fedVulnerability": 1.35,
+      "mobility": "immobile",
+      "hidden": false,
+      "respondsToCall": true,
+      "note": "清醒但行动不便，需要双人稳妥搬运或承担二次伤害风险拖拽"
+    },
+    {
+      "id": "victim_child",
+      "name": "乐乐（7岁）",
+      "roomId": "second_bedroom",
+      "initialFed": 0.08,
+      "fedVulnerability": 1.15,
+      "mobility": "carried_single",
+      "hidden": true,
+      "respondsToCall": false,
+      "note": "躲在次卧衣柜内，不回应呼喊，必须执行完整房间搜索法才能发现"
+    }
+  ],
+  "benchmarks": {
+    "rescueParTimeS": 270,
+    "extinguishParTimeS": 420,
+    "waterRunoffLimitL": 120,
+    "burnedAreaLimitM2": 18,
+    "reignitionPenalty": 15,
+    "outOfControlRatio": 0.4,
+    "outOfControlWarnRatio": 0.3
+  }
+}
