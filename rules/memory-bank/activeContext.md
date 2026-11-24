@@ -11,11 +11,15 @@
      - 最新实机渲染截图已存放在项目目录 `docs/screenshots/`（`godot_l3_commander.png`、`godot_l3_cutaway_breach.png`、`godot_l4_sixstory.png`）。
 - **现有 TypeScript 仓保持完整共存**：`packages/sim-core`（16 单测）+ `apps/editor`（独立火场编辑器）+ `apps/game`（9 单测）与 `apps/godot` 共用同一份 `data/levels/*.json`。
 
+## 最新同步（2026-11-24）
+- **创作者信息已正式建档**：策划人 / 发起人 **Yang**，制作者 **RichardChow**（已更新至 `README.md`、`docs/GDD_v0.3.md`、`rules/memory-bank/projectBrief.md`）。
+- **策划人 Yang 新增资料已入库 `docs/`**：
+  - `docs/《一号员》消防员模拟经营游戏策划案.docx`（V1.1，小北消防站一日生活、七阶岗位进阶、水带抛撒物理、15–40s 起火原因 CG、火场区域模型与六条不可逆代价）；
+  - `docs/《一号员》消防员模拟经营游戏提案.pptx`（V1.1 提案）；
+  - 4 支参考 Demo 视频（`docs/*.mp4`，共 ~10.3 MB，已通过 `.gitignore` 例外规则 `!docs/*.mp4` 纳入 Git 同步）。
+
 ## 下一步
-- 继续在 `apps/godot` 推进：
-  1. 补齐消防站备勤界面、多车编成与永久纪念墙存档迁移至 Godot 4；
-  2. 扩展第 1–2 关户外教学 + 第 5–9 关完整战役关卡与剩余剥夺机制；
-  3. 同步至 `richardpc`（GTX 1650 4GB / Vulkan）实机压测帧率并配置 Godot macOS / Windows 一键导出。
+- `richardMac` 拉取 `github/main` 后，先通读 Yang 的 V1.1 策划案/提案并查看 4 支 Demo 视频，对齐「《一号员》日常经营/号员实操」与「现有 `apps/godot` 指挥层 + 10Hz 物理核」的融合路线，再推进下一阶段开发。
 
 ## 阻塞点
 - 无。
