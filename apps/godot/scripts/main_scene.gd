@@ -1,6 +1,6 @@
 extends Node3D
 
-## Counterburn (逆火而行) — Godot 4 Forward+ REPLACED-Style 2.5D Friend-Playable Demo v0.1
+## Counterburn (逆火而行：一号员) — Godot 4 Forward+ REPLACED-Style 2.5D Action & Command Demo v0.2
 ## Full Loop:
 ## - Live-3D Atmospheric Title Screen -> Fire Station Duty & Memorial Wall -> 90s Multi-Vehicle Dispatch
 ## - Direct 3D Click-to-Select Room + ±9° Parallax Drag + Scroll Zoom + Contextual Tactical Coach Hint
@@ -15,10 +15,27 @@ const LEVEL_PATHS := [
 const SimScript = preload("res://scripts/sim_core.gd")
 const AudioScript = preload("res://scripts/audio_engine.gd")
 const CampaignScript = preload("res://scripts/campaign_core.gd")
+const No1ManSliceScript = preload("res://scripts/no1man_slice.gd")
+const ReplacedActionScript = preload("res://scripts/replaced_action_slice.gd")
+const TacticalMapScript = preload("res://scripts/tactical_map_overlay.gd")
 
 var sim = SimScript.new()
 var audio = AudioScript.new()
 var campaign = CampaignScript.new()
+var v11_slice: Node3D
+var v2_action: Node3D
+var tactical_map: Control
+var career_house_mode: bool = false
+var career_turnout_s: float = 24.0
+var v11_capture_dir: String = ""
+var v11_cap_timer: float = 0.0
+var v11_cap_stage: int = 0
+var reel_dir: String = ""
+var v2_reel_dir: String = ""
+var reel_frame: int = 0
+var reel_fps_acc: float = 0.0
+var reel_total_t: float = 0.0
+var reel_phase: int = -1
 
 var active_level_idx: int = 0
 var selected_vehicles: Array = ["water_tender"]
@@ -139,14 +156,109 @@ var capture_stage: int = 0
 
 func _ready() -> void:
 	capture_dir = OS.get_environment("COUNTERBURN_CAPTURE_DIR")
+	v11_capture_dir = OS.get_environment("COUNTERBURN_V11_CAPTURE_DIR")
+	reel_dir = OS.get_environment("COUNTERBURN_REEL_DIR")
+	v2_reel_dir = OS.get_environment("COUNTERBURN_V2_REEL_DIR")
 	add_child(audio)
 	_load_pixel_textures()
 	_build_environment_and_camera()
 	_build_cinema_hud()
+	if hud_layer != null and hud_layer.get_child_count() > 0:
+		(hud_layer.get_child(0) as Control).theme = No1ManSliceScript.build_cjk_theme()
 	_load_level(0, false)
+	_setup_v11_vertical_slice()
 	show_title_screen = true
 	show_dispatch_card = false
 	_refresh_hud()
+
+
+func _setup_v11_vertical_slice() -> void:
+	var shared_tex := {
+		"brick_mat": _make_pixel_pbr_mat(tex_brick_albedo, tex_brick_normal, tex_brick_rough, Vector3(2.2, 1.8, 1.0), Color(0.84, 0.78, 0.74), 0.90, 0.04),
+		"interior_mat": _make_pixel_pbr_mat(tex_interior_albedo, tex_interior_normal, tex_interior_rough, Vector3(2.0, 1.4, 1.0), Color(0.76, 0.78, 0.80), 0.86, 0.05),
+		"road_mat": _make_pixel_pbr_mat(tex_road_albedo, tex_road_normal, tex_road_rough, Vector3(6.0, 2.5, 1.0), Color(0.68, 0.74, 0.82), 0.20, 0.14),
+		"ff_idle": ff_textures.get("idle"),
+		"ff_run": ff_textures.get("run"),
+		"ff_nozzle": ff_textures.get("nozzle"),
+	}
+	v11_slice = No1ManSliceScript.new()
+	add_child(v11_slice)
+	v11_slice.setup(camera, audio, shared_tex)
+	v11_slice.exit_to_title_requested.connect(func():
+		career_house_mode = false
+		if level_world_root != null:
+			level_world_root.visible = true
+		hud_layer.visible = true
+		show_title_screen = true
+		sim_speed = 0.0
+		_refresh_hud()
+	)
+	v2_action = ReplacedActionScript.new()
+	add_child(v2_action)
+	v2_action.setup(camera, audio, shared_tex, No1ManSliceScript.build_cjk_theme())
+	v2_action.exit_to_title_requested.connect(func():
+		if level_world_root != null: level_world_root.visible = true
+		hud_layer.visible = true
+		show_title_screen = true
+		sim_speed = 0.0
+		_refresh_hud()
+	)
+	v2_action.open_blueprint_requested.connect(func():
+		v2_action.set_active(false)
+		if level_world_root != null: level_world_root.visible = true
+		hud_layer.visible = true
+		show_title_screen = false; show_dispatch_card = false; show_station_modal = false
+		_load_level(0, false); view_mode = "truth"; sim_speed = 1.0
+		if tactical_map != null:
+			tactical_map.visible = true
+			tactical_map.bind_sim(sim, selected_room_id)
+		_refresh_hud()
+	)
+	v11_slice.open_tactical_terminal_requested.connect(func():
+		v11_slice.set_active(false)
+		if level_world_root != null:
+			level_world_root.visible = true
+		hud_layer.visible = true
+		show_title_screen = false
+		show_dispatch_card = false
+		show_station_modal = false
+		_load_level(0, false)
+		view_mode = "truth"
+		sim_speed = 1.0
+		if tactical_map != null:
+			tactical_map.visible = true
+			tactical_map.bind_sim(sim, selected_room_id)
+		_refresh_hud()
+	)
+
+
+func _enter_v2_replaced_action() -> void:
+	career_house_mode = false
+	show_title_screen = false
+	show_station_modal = false
+	show_dispatch_card = false
+	score_panel.visible = false
+	if tactical_map != null: tactical_map.visible = false
+	if level_world_root != null: level_world_root.visible = false
+	hud_layer.visible = false
+	sim_speed = 0.0
+	if v11_slice != null: v11_slice.set_active(false)
+	v2_action.set_active(true, "garage")
+
+
+func _enter_v11_career_slice() -> void:
+	career_house_mode = false
+	show_title_screen = false
+	show_station_modal = false
+	show_dispatch_card = false
+	score_panel.visible = false
+	if tactical_map != null:
+		tactical_map.visible = false
+	if level_world_root != null:
+		level_world_root.visible = false
+	hud_layer.visible = false
+	sim_speed = 0.0
+	v11_slice.set_active(true)
 
 
 func _load_png(filename: String) -> Texture2D:
@@ -1139,6 +1251,14 @@ func _build_cinema_hud() -> void:
 		hud_view_btns[vm[1]] = b
 		top_hb.add_child(b)
 
+	var map_btn := _make_cinema_btn("🗺 战术图 [M]", func():
+		if tactical_map != null:
+			tactical_map.visible = not tactical_map.visible
+			tactical_map.bind_sim(sim, selected_room_id)
+	)
+	map_btn.add_theme_color_override("font_color", Color(0.50, 0.92, 1.0))
+	top_hb.add_child(map_btn)
+
 	top_hb.add_child(_make_cinema_btn("聚焦/全景", func():
 		camera_preset = "focus" if camera_preset == "overview" else "overview"
 	))
@@ -1248,46 +1368,60 @@ func _build_cinema_hud() -> void:
 	dv.add_child(hud_active_cmds_box)
 
 	# =========================================================================
-	# LIVE-3D ATMOSPHERIC TITLE SCREEN OVERLAY (First Impression for Friends!)
+	# LIVE-3D ATMOSPHERIC TITLE SCREEN OVERLAY (V1.1 《一号员》 + 指挥沙盘双入口)
 	# =========================================================================
-	title_overlay = _make_glass_panel(Color(1.0, 0.50, 0.14, 0.80))
+	title_overlay = _make_glass_panel(Color(1.0, 0.50, 0.14, 0.82))
 	title_overlay.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	title_overlay.offset_left = 48
-	title_overlay.offset_right = 530
-	title_overlay.offset_top = -195
-	title_overlay.offset_bottom = 195
+	title_overlay.offset_left = 44
+	title_overlay.offset_right = 568
+	title_overlay.offset_top = -238
+	title_overlay.offset_bottom = 238
 	root.add_child(title_overlay)
 
 	var tv_main := VBoxContainer.new()
-	tv_main.add_theme_constant_override("separation", 12)
+	tv_main.add_theme_constant_override("separation", 10)
 	title_overlay.add_child(tv_main)
 
-	var t_sub := _make_hud_label("2.5D 电影级消防救援指挥模拟 · 朋友试玩版 Demo v0.1", Color(0.45, 0.84, 1.0))
+	var t_sub := _make_hud_label("2.5D 电影级像素消防救援动作与指挥模拟 · Demo v0.2（v2.0 重制版）", Color(0.45, 0.84, 1.0))
 	tv_main.add_child(t_sub)
 
 	var t_big := Label.new()
-	t_big.text = "逆火而行  //  COUNTERBURN"
+	t_big.text = "《一号员》 · 逆火而行  //  COUNTERBURN"
 	t_big.add_theme_color_override("font_color", Color(1.0, 0.62, 0.20))
-	t_big.add_theme_font_size_override("font_size", 24)
+	t_big.add_theme_font_size_override("font_size", 22)
 	tv_main.add_child(t_big)
 
+	var t_credit := _make_hud_label("策划 / 发起：Yang   ｜   制作：RichardChow", Color(1.0, 0.82, 0.48))
+	tv_main.add_child(t_credit)
+
 	var t_quote := Label.new()
-	t_quote.text = "「你是火场外那个不能冲进去的人。\n你只能看见别人告诉你的东西，然后用有限的车、有限的人、有限的水，做出不可撤回的决定。」"
+	t_quote.text = "「装备比你想象的沉，火场比你想象的暗，你能做的决定比你想象的少。\n你救不了所有人，但每一次都必须做出正确的那个。」"
 	t_quote.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
-	t_quote.add_theme_font_size_override("font_size", 12.5)
+	t_quote.add_theme_font_size_override("font_size", 12)
 	t_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv_main.add_child(t_quote)
 
-	var b_start3 := _make_cinema_btn("🔥 开始试玩 · 第 3 关「单层民房」（推荐首玩 · 约 8 分钟）", func(): _load_level(0, true))
-	b_start3.add_theme_color_override("font_color", Color(1.0, 0.82, 0.35))
-	b_start3.add_theme_font_size_override("font_size", 13)
+	var b_v2 := _make_cinema_btn("🔥 开始游戏 · 《逆火而行：一号员》v2.0 电影动作重制版（零文字面板 · REPLACED 范式）", func(): _enter_v2_replaced_action())
+	b_v2.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32))
+	b_v2.add_theme_font_size_override("font_size", 13.5)
+	tv_main.add_child(b_v2)
+
+	var b_v11 := _make_cinema_btn("📋 小北消防站日常经营与水带操训练台（V1.1 制度沙盒）", func(): _enter_v11_career_slice())
+	b_v11.add_theme_font_size_override("font_size", 12.5)
+	tv_main.add_child(b_v11)
+
+	var t_div := _make_hud_label("── 指挥沙盘直通车（复用 10Hz 区域物理核 · 支持 [M] 车载俯视战术图）──", Color(0.58, 0.72, 0.86))
+	tv_main.add_child(t_div)
+
+	var b_start3 := _make_cinema_btn("🔥 指挥试玩 · 第 3 关「单层民房」（约 8 分钟）", func(): career_house_mode = false; _load_level(0, true))
+	b_start3.add_theme_font_size_override("font_size", 12.5)
 	tv_main.add_child(b_start3)
 
-	var b_start4 := _make_cinema_btn("🏢 进阶挑战 · 第 4 关「六层老住宅」（烟囱效应 + 坍塌预警）", func(): _load_level(1, true))
+	var b_start4 := _make_cinema_btn("🏢 指挥进阶 · 第 4 关「六层老住宅」（烟囱效应 + 坍塌预警）", func(): career_house_mode = false; _load_level(1, true))
 	b_start4.add_theme_font_size_override("font_size", 12.5)
 	tv_main.add_child(b_start4)
 
-	var b_station := _make_cinema_btn("🚒 进入消防站执勤大厅（班组档案 / 轮休 / 永久纪念墙）", func():
+	var b_station := _make_cinema_btn("🚒 指挥沙盘执勤大厅（班组轮休 / 永久纪念墙）", func():
 		show_title_screen = false
 		show_station_modal = true
 		_refresh_hud()
@@ -1295,11 +1429,32 @@ func _build_cinema_hud() -> void:
 	tv_main.add_child(b_station)
 
 	var t_ctrl := Label.new()
-	t_ctrl.text = "操作说明：直接点击建筑房间设为目标 · 按住鼠标左键左右拖拽 ±9° 视差 · 滚轮缩放特写 · 内攻强制 ≥2 人"
+	t_ctrl.text = "操作：小北站日常可 4×/12× 加速与水带抛撒操法；出警强制 1× 禁暂停；指挥段按 [M] 切车载俯视战术图"
 	t_ctrl.add_theme_color_override("font_color", Color(0.62, 0.74, 0.86))
 	t_ctrl.add_theme_font_size_override("font_size", 11)
 	t_ctrl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tv_main.add_child(t_ctrl)
+
+	# 车载俯视战术图叠加层（REPLACED 介质化终端 UI）
+	tactical_map = TacticalMapScript.new()
+	root.add_child(tactical_map)
+	tactical_map.room_selected.connect(func(rid: String):
+		selected_room_id = rid
+		audio.play_command_confirm()
+		_refresh_hud()
+	)
+	tactical_map.quick_order_requested.connect(func(rid: String):
+		selected_room_id = rid
+		if not sim.is_entry_open():
+			_on_issue_cmd("breach_opening")
+		elif float(sim.rooms[rid]["hrr_kw"]) > 120.0:
+			_on_issue_cmd("attack_fog")
+		else:
+			_on_issue_cmd("search_room")
+	)
+	tactical_map.close_requested.connect(func():
+		tactical_map.visible = false
+	)
 
 	# =========================================================================
 	# STAGE 1: FIRE STATION DUTY & PERMANENT MEMORIAL WALL MODAL
@@ -1513,6 +1668,26 @@ func _settle_if_finished() -> void:
 		sim.crew,
 		selected_vehicles
 	)
+	if career_house_mode and v11_slice != null:
+		var min_scba: float = 1.0
+		var down_cnt: int = 0
+		for sc in sim.crew.values():
+			min_scba = minf(min_scba, float(sc["scba_s"]) / maxf(1.0, float(sc["scba_cap"])))
+			if str(sc.get("status", "ready")) == "down":
+				down_cnt += 1
+		var rescued_c: int = 0
+		for vv in sim.victims.values():
+			if str(vv["status"]) == "rescued":
+				rescued_c += 1
+		rep["rescued"] = rescued_c
+		rep["total_victims"] = sim.victims.size()
+		career_house_mode = false
+		if level_world_root != null:
+			level_world_root.visible = false
+		hud_layer.visible = false
+		if tactical_map != null:
+			tactical_map.visible = false
+		v11_slice.receive_house_mission_aar(rep, career_turnout_s, min_scba, down_cnt)
 
 
 func _show_score_modal() -> void:
@@ -1598,7 +1773,18 @@ func _pick_room_at_screen_pos(screen_pos: Vector2) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if (v11_slice != null and v11_slice.active) or (v2_action != null and v2_action.active):
+		return
 	if show_title_screen or show_station_modal:
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_M or (ke.keycode == KEY_ESCAPE and tactical_map != null and tactical_map.visible)):
+			if tactical_map != null:
+				tactical_map.visible = not tactical_map.visible
+				tactical_map.bind_sim(sim, selected_room_id)
+			return
+	if tactical_map != null and tactical_map.visible:
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -1628,6 +1814,63 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if v2_reel_dir != "":
+		_step_v2_replaced_reel(minf(delta, 0.05))
+		return
+
+	# Automated 20-Second Real-Time Animation Video Reel Recorder -> docs/screenshots/v11_animation_preview.mp4
+	if reel_dir != "":
+		_step_animation_reel_recorder(minf(delta, 0.05))
+
+	# Automated V1.1 Vertical Slice Multi-Stage Screenshot Verification -> docs/screenshots/
+	if v11_capture_dir != "":
+		v11_cap_timer += delta
+		if v11_cap_stage == 0 and v11_cap_timer >= 1.0:
+			_save_v11_png("v11_01_title_credits.png")
+			_enter_v11_career_slice()
+			v11_cap_stage = 1
+		elif v11_cap_stage == 1 and v11_cap_timer >= 2.2:
+			_save_v11_png("v11_02_xiaobei_station.png")
+			v11_slice._enter_stage("hose_drill")
+			v11_slice.drill_foot_anchor = true
+			v11_slice.drill_power = 0.78
+			v11_slice._execute_drill_throw()
+			v11_cap_stage = 2
+		elif v11_cap_stage == 2 and v11_cap_timer >= 3.4:
+			_save_v11_png("v11_03_hose_drill_physics.png")
+			v11_slice.pending_alarm = v11_slice.station.trigger_alarm_payload("brushfire")
+			v11_slice._enter_stage("alert_turnout")
+			v11_cap_stage = 3
+		elif v11_cap_stage == 3 and v11_cap_timer >= 4.6:
+			_save_v11_png("v11_04_garage_turnout.png")
+			v11_slice._enter_stage("brushfire_op")
+			v11_slice.bf_power = 0.76
+			v11_slice._lay_brushfire_hose()
+			v11_slice.brushfire.spraying = true
+			v11_slice.brushfire.aim_world = v11_slice.brushfire.get_fire_centroid()
+			v11_cap_stage = 4
+		elif v11_cap_stage == 4 and v11_cap_timer >= 6.0:
+			_save_v11_png("v11_05_brushfire_op.png")
+			v11_slice.set_active(false)
+			if level_world_root != null:
+				level_world_root.visible = true
+			hud_layer.visible = true
+			show_title_screen = false
+			show_dispatch_card = false
+			_load_level(0, false)
+			view_mode = "truth"
+			if tactical_map != null:
+				tactical_map.visible = true
+				tactical_map.bind_sim(sim, selected_room_id)
+			_refresh_hud()
+			v11_cap_stage = 5
+		elif v11_cap_stage == 5 and v11_cap_timer >= 7.2:
+			_save_v11_png("v11_06_tactical_terminal.png")
+			get_tree().quit(0)
+
+	if (v11_slice != null and v11_slice.active) or (v2_action != null and v2_action.active):
+		return
+
 	if show_dispatch_card and not show_station_modal:
 		dispatch_countdown_s = maxf(0.0, dispatch_countdown_s - delta)
 		dispatch_timer_lbl.text = "119 接警编成 · 倒计时 %02d:%02d" % [int(dispatch_countdown_s) / 60, int(dispatch_countdown_s) % 60]
@@ -1684,6 +1927,161 @@ func _save_viewport_png(fname: String) -> void:
 	var full := capture_dir.path_join(fname)
 	img.save_png(full)
 	print("[Counterburn Demo] Captured: ", full)
+
+
+func _save_v11_png(fname: String) -> void:
+	var img := get_viewport().get_texture().get_image()
+	var full := v11_capture_dir.path_join(fname)
+	img.save_png(full)
+	print("[No.1 Man V1.1] Captured: ", full)
+
+
+## 逐帧录制 18 秒完整实机动画预览（车库滑杆登车出库 → 训练场滚动水带抛撒 → 面罩反光火海特写 → 近景住宅内攻喷水蒸汽 → 草木火实战 → 战术图+战评）
+func _step_animation_reel_recorder(dt: float) -> void:
+	reel_total_t += dt
+	if reel_total_t >= 20.6:
+		get_tree().quit(0)
+		return
+	# Phase 0 (0.0 - 5.6s): 小北站三车库警铃拉响 → 滑杆滑下 → 奔向装备架戴头盔 → 拉门登 5+1 车 → 卷帘门升起发车！
+	if reel_phase == -1:
+		reel_phase = 0
+		_enter_v11_career_slice()
+		v11_slice.pending_alarm = v11_slice.station.trigger_alarm_payload("residential_house")
+		v11_slice._enter_stage("alert_turnout")
+	elif reel_phase == 0 and reel_total_t >= 5.6:
+		# Phase 1 (5.6 - 8.6s): 室外训练场 6 帧水带抛撒动作 + 3D 红色水带盘滚动展开！
+		reel_phase = 1
+		v11_slice._enter_stage("hose_drill")
+		v11_slice.drill_running = true
+		v11_slice.drill_foot_anchor = true
+		v11_slice.drill_power = 0.80
+		v11_slice._execute_drill_throw()
+	elif reel_phase == 1 and reel_total_t >= 8.6:
+		# Phase 2 (8.6 - 11.2s): 60fps 消防员面罩反光火海特写 CG！（复刻 2471917e 标志性定格）
+		reel_phase = 2
+		v11_slice._enter_stage("cause_cg")
+		v11_slice.cg_elapsed_s = 12.0
+		v11_slice.visor_cg_rect.visible = true
+	elif reel_phase == 2 and reel_total_t >= 11.2:
+		# Phase 3 (11.2 - 15.6s): 居民住宅近景 2 号员半蹲控水内攻（6 帧后坐力 + 高压水柱 + 翻滚白雾蒸汽 + 浓烟！）
+		reel_phase = 3
+		v11_slice._enter_stage("interior_attack")
+		v11_slice.interior_attack.spraying = true
+		v11_slice.interior_attack.nozzle_mode = "jet"
+		v11_slice.interior_attack.aim_target = Vector3(4.2, 1.85, 0.18)
+	elif reel_phase == 3 and reel_total_t >= 15.6:
+		# Phase 4 (15.6 - 18.6s): 北环路 3D 枯草坡/护栏/电线杆/木工棚草木火控水！
+		reel_phase = 4
+		v11_slice._enter_stage("brushfire_op")
+		v11_slice.bf_power = 0.78
+		v11_slice._lay_brushfire_hose()
+		v11_slice.brushfire.spraying = true
+		v11_slice.brushfire.nozzle_mode = "cone"
+		v11_slice.brushfire.aim_world = v11_slice.brushfire.get_fire_centroid()
+	elif reel_phase == 3 and reel_total_t >= 13.5:
+		v11_slice.interior_attack.nozzle_mode = "spray"
+		v11_slice.interior_attack.aim_target = Vector3(3.6, 2.35, 0.18)
+	elif reel_phase == 4 and reel_total_t >= 18.6:
+		# Phase 5 (18.6 - 20.6s): 红黑不可逆战评档案
+		reel_phase = 5
+		v11_slice.last_aar = {
+			"mission_title": "东巷 14 号居民住宅火灾",
+			"outcome": "victory",
+			"rescued_str": "1/1 已救出",
+			"scba_mpa": 3.2,
+			"scba_alarm": true,
+			"turnout_s": 22.4,
+			"turnout_delayed": false,
+			"hose_kinks": 0,
+			"mistakes": 0,
+			"casualties": 0,
+		}
+		v11_slice._enter_stage("aar_archive")
+
+	# 按 15fps 均匀抓取连续动画帧（再由 ffmpeg 编码为流畅 MP4！）
+	reel_fps_acc += dt
+	if reel_fps_acc >= 0.0666:
+		reel_fps_acc -= 0.0666
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(reel_dir.path_join("f_%04d.png" % reel_frame))
+		reel_frame += 1
+
+
+## 逐帧录制 v2.0 《REPLACED》零面板动作重制版一镜到底 21 秒实机演示！
+func _step_v2_replaced_reel(dt: float) -> void:
+	reel_total_t += dt
+	if reel_total_t >= 21.0:
+		get_tree().quit(0)
+		return
+
+	if reel_phase == -1:
+		reel_phase = 0
+		_enter_v2_replaced_action()
+		v2_action._interact_garage() # 警铃拉响，全班 4 人同步冲刺登车！
+	elif reel_phase == 0 and reel_total_t >= 1.6:
+		reel_phase = 1
+		v2_action._interact_garage() # 穿戴空呼头盔
+	elif reel_phase == 1 and reel_total_t >= 2.5:
+		reel_phase = 2
+		v2_action._interact_garage() # 拉门登车 + 卷帘门升起发车！
+	elif reel_phase == 2 and reel_total_t >= 6.4:
+		# 进入东巷 14 号连贯横版火场：冲向逆光摇曳草木火并出水压制！
+		reel_phase = 3
+		if v2_action.act != "fireground":
+			v2_action._enter_act("fireground")
+		v2_action.fg_player_x = -3.8
+		v2_action.fg_tool = "nozzle_jet"
+		v2_action.fg_spraying = true
+	elif reel_phase == 3 and reel_total_t < 9.4:
+		v2_action.fg_player_x = lerpf(-3.8, 1.9, (reel_total_t - 6.4) / 3.0)
+	elif reel_phase == 3 and reel_total_t >= 9.4:
+		# 抵达锁闭入户防盗门：脉冲水雾降温防回燃！
+		reel_phase = 4
+		v2_action.fg_player_x = 2.15
+		v2_action.fg_tool = "nozzle_spray"
+		v2_action.fg_spraying = true
+	elif reel_phase == 4 and reel_total_t >= 10.7:
+		# 双手重斧蓄力破门（触发 0.10s 顿帧 + 震屏 + 木屑火星）！
+		reel_phase = 5
+		v2_action.fg_spraying = false
+		v2_action._trigger_axe_swing()
+	elif reel_phase == 5 and reel_total_t >= 11.7:
+		# 闯入客厅窗棂暖橙丁达尔火光区，水雾盾顶住滚燃火舌！
+		reel_phase = 6
+		v2_action.fg_tool = "nozzle_jet"
+		v2_action.fg_spraying = true
+	elif reel_phase == 6 and reel_total_t < 15.2:
+		v2_action.fg_player_x = lerpf(2.5, 8.2, clampf((reel_total_t - 11.7) / 3.2, 0.0, 1.0))
+		if reel_total_t > 13.4:
+			v2_action.fg_tool = "nozzle_spray"
+	elif reel_phase == 6 and reel_total_t >= 15.2:
+		# [Tab] 一镜到底无缝拉远看整栋 2.5D 区域模型指挥剖面（暖橙客厅 vs 冷青主卧）！
+		reel_phase = 7
+		v2_action.fg_spraying = false
+		v2_action.fg_tactical_overview = true
+	elif reel_phase == 7 and reel_total_t >= 17.5:
+		# 推回近景，重斧破开主卧门并在冷青月光丁达尔光束中背起 78 岁王大爷撤离！
+		reel_phase = 8
+		v2_action.fg_tactical_overview = false
+		v2_action.fg_player_x = 13.4
+		v2_action._trigger_axe_swing()
+	elif reel_phase == 8 and reel_total_t >= 18.5:
+		reel_phase = 9
+		v2_action.fg_player_x = 16.4
+		v2_action._interact_fireground() # 背负王大爷！
+	elif reel_phase == 9:
+		v2_action.fg_player_x = lerpf(16.4, 10.5, clampf((reel_total_t - 18.5) / 2.4, 0.0, 1.0))
+		v2_action.fg_player_anim.flip_h = true
+		if v2_action.fg_player_anim.animation != "carry":
+			v2_action.fg_player_anim.play("carry")
+		v2_action.fg_player_anim.play()
+
+	reel_fps_acc += dt
+	if reel_fps_acc >= 0.0666:
+		reel_fps_acc -= 0.0666
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(v2_reel_dir.path_join("f_%04d.png" % reel_frame))
+		reel_frame += 1
 
 
 func _sync_all_visuals(delta: float) -> void:

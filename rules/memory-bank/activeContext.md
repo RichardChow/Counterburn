@@ -1,25 +1,21 @@
-# Active Context — Counterburn（逆火而行）
+# Active Context — Counterburn（《逆火而行：一号员》）
 
-## 当前焦点
-- **路线 2 落地：Godot 4.7（Forward+ / Apple M4 Metal 4.0 & Windows Vulkan）《REPLACED》风格电影级 2.5D 像素主端 (`apps/godot`) 已建立并完成第 3 关 & 第 4 关可玩垂直切片！**
-  1. **真 3D + 高精像素 PBR + 电影光学管线**：
-     - Blender 5.3 无头建模脚本 [build_level03_assets.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/build_level03_assets.py) 导出 6 组真 3D `.glb`（红白条纹 3D 消防车含卷帘门/车顶拉梯/警灯架、街景前景轿车/路灯/锥筒、室内 3D 沙发/床/衣柜/厨具）；
-     - AI 生成高密度像素风贴图经 [process_textures.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/process_textures.py) 自动生成 Sobel 法线贴图、水洼镜面粗糙度贴图，并通过连通域算法精准提取 4 姿态写实比例像素消防员（待命/奔跑/挥斧破拆/跪姿持枪）与 2 名被困者精灵；
-     - Godot 4 Forward+ 开启原生 `VolumetricFog` 体积雾 + `SpotLight3D` 红蓝旋转警灯与窗外火光丁达尔光束 + `SSR` 湿柏油路真实倒影 + `CameraAttributesPractical` 电影浅景深六边形 Bokeh 虚化 + 2.39:1 上下黑边极简复古橙 HUD；
-  2. **核心玩法与双关卡直读共用 JSON**：
-     - [sim_core.gd](file:///Users/richardchow/workspace/Counterburn/apps/godot/scripts/sim_core.gd) 直读 `data/levels/level03_house.json` 与 `data/levels/level04_apartment.json`，覆盖 10Hz 五场火烟仿真、6 层垂直烟囱效应、楼顶天窗排烟、预制楼板 `StructureField` 坍塌预警、`0.3x` 慢动作自动推近接管窗口、90 秒左侧非遮挡接警单、四维战评与程序化三层音频（[audio_engine.gd](file:///Users/richardchow/workspace/Counterburn/apps/godot/scripts/audio_engine.gd)）；
-     - 最新实机渲染截图已存放在项目目录 `docs/screenshots/`（`godot_l3_commander.png`、`godot_l3_cutaway_breach.png`、`godot_l4_sixstory.png`）。
-- **现有 TypeScript 仓保持完整共存**：`packages/sim-core`（16 单测）+ `apps/editor`（独立火场编辑器）+ `apps/game`（9 单测）与 `apps/godot` 共用同一份 `data/levels/*.json`。
+## 创作者署名（权威基准）
+- **策划人 / 发起人**：**Yang**
+- **制作者**：**RichardChow**
 
-## 最新同步（2026-11-24）
-- **创作者信息已正式建档**：策划人 / 发起人 **Yang**，制作者 **RichardChow**（已更新至 `README.md`、`docs/GDD_v0.3.md`、`rules/memory-bank/projectBrief.md`）。
-- **策划人 Yang 新增资料已入库 `docs/`**：
-  - `docs/《一号员》消防员模拟经营游戏策划案.docx`（V1.1，小北消防站一日生活、七阶岗位进阶、水带抛撒物理、15–40s 起火原因 CG、火场区域模型与六条不可逆代价）；
-  - `docs/《一号员》消防员模拟经营游戏提案.pptx`（V1.1 提案）；
-  - 4 支参考 Demo 视频（`docs/*.mp4`，共 ~10.3 MB，已通过 `.gitignore` 例外规则 `!docs/*.mp4` 纳入 Git 同步）。
+## 当前焦点与最新交付（Demo v0.2 · v2.0 电影动作重制版）
+1. **《逆火而行：一号员》v2.0 电影动作重制版（对标《REPLACED》画质与动作手感，彻底告别文字面板游戏）**：
+   - **权威统一设计总纲**：[GDD_v2.0_Unified.md](file:///Users/richardchow/workspace/Counterburn/docs/GDD_v2.0_Unified.md) 与试玩手册 [DEMO_README.md](file:///Users/richardchow/workspace/Counterburn/apps/godot/DEMO_README.md)，通过 `[Tab]` 一镜到底无缝推拉镜头融合原版《逆火而行》10Hz 区域物理/剖面指挥与 Yang V1.1《一号员》小北站日常/登车/水带抛撒/一线号员实操/七阶生涯。
+   - **高密做旧像素 PBR 资产与真 3D 舞台**：[build_pixel_pbr_atlas.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/build_pixel_pbr_atlas.py) 生成 16 张做旧铆钉车漆、油渍水泥、镀锌卷帘门、焦黑墙皮/木门法线粗糙度贴图与透明摇曳枯草；[build_v2_replaced_stage.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/build_v2_replaced_stage.py) 与 [build_v1_1_scenes.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/build_v1_1_scenes.py) 构建小北站三车库、可开门转轮 5+1 主战车与东巷 14 号五区无缝横版火场；[build_v1_1_sprites_blender.py](file:///Users/richardchow/workspace/Counterburn/apps/godot/tools/build_v1_1_sprites_blender.py) 渲染 9 套 50 帧写实比例像素消防员序列帧。
+   - **零文字面板动作核心**：[replaced_action_slice.gd](file:///Users/richardchow/workspace/Counterburn/apps/godot/scripts/replaced_action_slice.gd) + 五通道程序化消防声学 [audio_engine.gd](file:///Users/richardchow/workspace/Counterburn/apps/godot/scripts/audio_engine.gd)，支持小北站全班 30s 警铃登车、面罩 60fps 像素火海擦切、摸门试温 `[C]` + 脉冲水雾防回燃 `[右键]`、重斧破门 `0.10s` 顿帧 `[F]`、低姿俯蹲 `[Ctrl/S]`、滚燃水枪拉锯、背负老人撤离 `[E]` 与 `[Tab]` 剖面切换。
+2. **双平台独立试玩包与 GitHub 发布（`v0.2.0-demo`）**：
+   - 导出并验证 macOS Universal (`Counterburn_Demo_v0.2_macOS.dmg`) 与 Windows x64 单文件 (`Counterburn_Demo_v0.2_Win64.zip`)，同步源码、全套设计文档与 GitHub Release。
+3. **TypeScript 仿真与工具链完整共存**：`packages/sim-core` + `apps/editor` + `apps/game` 与 `apps/godot` 共用 `data/levels/*.json`。
 
 ## 下一步
-- `richardMac` 拉取 `github/main` 后，先通读 Yang 的 V1.1 策划案/提案并查看 4 支 Demo 视频，对齐「《一号员》日常经营/号员实操」与「现有 `apps/godot` 指挥层 + 10Hz 物理核」的融合路线，再推进下一阶段开发。
+- R2 阶段：扩充小北消防站三层完整一日作息、水带保龄球/挂钩梯队内切磋小游戏与起火原因逐帧像素 CG 分镜。
+- R3 阶段：铺开 1–9 关剥夺式难度战役与七阶完整生涯晋升，并在 `richardpc`（GTX 1650 4GB Vulkan）完成实机帧率验收。
 
 ## 阻塞点
 - 无。

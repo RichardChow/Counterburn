@@ -5,8 +5,8 @@ config_version=5
 
 [application]
 
-config/name="逆火而行 / Counterburn"
-config/description="2.5D 电影级像素消防救援指挥模拟游戏 (Godot 4 Forward+)"
+config/name="《一号员》· 逆火而行 / Counterburn"
+config/description="2.5D 电影级像素消防救援模拟经营与指挥游戏 — 策划/发起：Yang ｜ 制作：RichardChow"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.4", "Forward Plus")
 
